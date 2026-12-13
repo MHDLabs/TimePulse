@@ -397,6 +397,17 @@ function loginPanel() {
     '<p class="muted">اگر اتصال تلگرام برقرار نشد، شبکهٔ خروجی Cloudflare را بررسی کن؛ VPN روی دستگاه تو مسیر خروجی Worker را تغییر نمی‌دهد.</p>';
 }
 
+function wasmMissingPanel() {
+  return '<div class="eyebrow">01 / CLOUDFLARE WASM RESOURCE</div>' +
+    '<h1>ماژول تلگرام بارگذاری نشده است</h1>' +
+    '<p>کتابخانهٔ اتصال تلگرام برای رمزنگاری به یک ماژول WebAssembly نیاز دارد. فایل آن باید به‌عنوان Resource به همین Worker متصل شود.</p>' +
+    '<div class="notice">۱. فایل <b dir="ltr">mtcute-simd.wasm</b> را از همین Release دانلود کن.<br>' +
+    '۲. در Cloudflare وارد <b>Edit Code → Resources</b> شو.<br>' +
+    '۳. یک Resource از نوع <b>WebAssembly</b> بساز و نام آن را دقیقاً <b dir="ltr">MTCUTE_WASM</b> قرار بده.<br>' +
+    '۴. فایل <b dir="ltr">mtcute-simd.wasm</b> را بارگذاری کن، Save and Deploy بزن و این صفحه را تازه‌سازی کن.</div>' +
+    '<div class="notice warning">MTCUTE_WASM یک Resource است، نه Secret یا متغیر متنی. نام آن باید دقیقاً با حروف بزرگ نوشته شود.</div>';
+}
+
 function invalidSessionPanel() {
   return '<div class="eyebrow">03 / SESSION INVALID</div>' +
     '<h1>Session تلگرام تأیید نشد</h1>' +
@@ -449,6 +460,7 @@ export function renderSetupPage(state) {
     case "missing": panel = missingPanel(state); break;
     case "invalid": panel = invalidPanel(state); break;
     case "needs-session": panel = loginPanel(); break;
+    case "wasm-missing": panel = wasmMissingPanel(); break;
     case "session-invalid": panel = invalidSessionPanel(); break;
     case "session-check-error": panel = checkErrorPanel(); break;
     case "active": panel = healthyPanel(); break;

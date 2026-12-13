@@ -1,4 +1,4 @@
-import { TelegramClient, MemoryStorage } from "@mtcute/web";
+import { TelegramClient, MemoryStorage, WebCryptoProvider } from "@mtcute/web";
 import { getTehranTime, toFancyTime } from "./time.js";
 import { getSetupState, renderSetupPage } from "./setup-page.js";
 import { createAuthDiagnostic } from "./auth-diagnostics.js";
@@ -32,6 +32,35 @@ function requiredSecret(env, name) {
     throw new Error("Missing required secret: " + name);
   }
   return String(value).trim();
+}
+
+function isMtcuteWasmModule(value) {
+  return typeof WebAssembly !== "undefined" && value instanceof WebAssembly.Module;
+}
+
+function createTelegramClient(env, logLevel = 0) {
+  if (!isMtcuteWasmModule(env.MTCUTE_WASM)) {
+    throw new Error("Missing Cloudflare WebAssembly Resource binding: MTCUTE_WASM");
+  }
+
+  const apiId = Number(requiredSecret(env, "API_ID"));
+  const apiHash = requiredSecret(env, "API_HASH");
+
+  if (!Number.isSafeInteger(apiId) || apiId <= 0) {
+    throw new Error("API_ID must be a positive integer");
+  }
+  if (!/^[a-f0-9]{32}$/i.test(apiHash)) {
+    throw new Error("API_HASH must be 32 hexadecimal characters");
+  }
+
+  return new TelegramClient({
+    apiId,
+    apiHash,
+    storage: new MemoryStorage(),
+    updates: false,
+    logLevel,
+    crypto: new WebCryptoProvider({ wasmInput: env.MTCUTE_WASM })
+  });
 }
 
 function isFloodWait(error) {
@@ -87,25 +116,9 @@ function authErrorMessage(error, stage) {
 }
 
 async function updateLastName(env) {
-  const apiId = Number(requiredSecret(env, "API_ID"));
-  const apiHash = requiredSecret(env, "API_HASH");
   const session = requiredSecret(env, "TELEGRAM_SESSION");
-
-  if (!Number.isSafeInteger(apiId) || apiId <= 0) {
-    throw new Error("API_ID must be a positive integer");
-  }
-  if (!/^[a-f0-9]{32}$/i.test(apiHash)) {
-    throw new Error("API_HASH must be 32 hexadecimal characters");
-  }
-
   const lastName = toFancyTime(getTehranTime());
-  const client = new TelegramClient({
-    apiId,
-    apiHash,
-    storage: new MemoryStorage(),
-    updates: false,
-    logLevel: 1
-  });
+  const client = createTelegramClient(env, 1);
 
   try {
     await client.start({ session });
@@ -138,15 +151,10 @@ async function updateLastName(env) {
 }
 
 async function verifyStoredSession(env) {
-  const client = new TelegramClient({
-    apiId: Number(requiredSecret(env, "API_ID")),
-    apiHash: requiredSecret(env, "API_HASH"),
-    storage: new MemoryStorage(),
-    updates: false,
-    logLevel: 0
-  });
+  let client;
 
   try {
+    client = createTelegramClient(env);
     await client.start({ session: requiredSecret(env, "TELEGRAM_SESSION") });
     await client.getMe();
     return "active";
@@ -157,17 +165,21 @@ async function verifyStoredSession(env) {
     }
     return "session-check-error";
   } finally {
-    try {
-      await client.destroy();
-    } catch {
-      // Nothing else to clean up.
+    if (client) {
+      try {
+        await client.destroy();
+      } catch {
+        // Nothing else to clean up.
+      }
     }
   }
 }
 
 async function homeResponse(env) {
   const state = getSetupState(env);
-  if (state.status === "configured") {
+  if (["needs-session", "configured"].includes(state.status) && !isMtcuteWasmModule(env.MTCUTE_WASM)) {
+    state.status = "wasm-missing";
+  } else if (state.status === "configured") {
     state.status = await verifyStoredSession(env);
   }
   return new Response(renderSetupPage(state), { status: 200, headers: HTML_HEADERS });
@@ -204,7 +216,7 @@ function handleAuthSocket(request, env) {
   }
 
   const setup = getSetupState(env);
-  if (setup.status !== "needs-session") {
+  if (setup.status !== "needs-session" || !isMtcuteWasmModule(env.MTCUTE_WASM)) {
     return json({ ok: false, error: "Session setup is not currently available" }, 409);
   }
 
@@ -312,14 +324,7 @@ function handleAuthSocket(request, env) {
       state.phone = phone;
       let sent;
       try {
-        state.client = new TelegramClient({
-          apiId: Number(requiredSecret(env, "API_ID")),
-          apiHash: requiredSecret(env, "API_HASH"),
-          storage: new MemoryStorage(),
-          updates: false,
-          logLevel: 0
-        });
-
+        state.client = createTelegramClient(env);
         sent = await state.client.sendCode({ phone });
       } catch (error) {
         console.error(JSON.stringify({
@@ -480,10 +485,12 @@ export default {
 
     if (request.method === "GET" && url.pathname === "/health") {
       const status = getSetupState(env);
+      const wasmReady = isMtcuteWasmModule(env.MTCUTE_WASM);
       return json({
         ok: true,
         service: "TimePulse",
-        configured: status.status === "configured"
+        configured: status.status === "configured" && wasmReady,
+        wasmReady
       });
     }
 

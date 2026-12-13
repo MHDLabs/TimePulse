@@ -13,11 +13,12 @@ Example: `𝟐𝟐:𝟑𝟎`
 
 ## Release download
 
-The GitHub Release contains one deployment file:
+The GitHub Release contains two deployment files:
 
-**[`worker.js` — latest release](https://github.com/MHDLabs/TimePulse/releases/latest/download/worker.js)**
+- **[`worker.js`](https://github.com/MHDLabs/TimePulse/releases/latest/download/worker.js)** — the Worker script.
+- **[`mtcute-simd.wasm`](https://github.com/MHDLabs/TimePulse/releases/latest/download/mtcute-simd.wasm)** — the WebAssembly module required by mtcute.
 
-Download this file. It is a bundled ES module containing the Worker, setup page, and Telegram login flow. Do not upload `src/worker.js`; that is the unbundled source file.
+Download both files. Do not upload `src/worker.js`; that is the unbundled source file.
 
 ## 1. Create your Telegram API application
 
@@ -35,7 +36,11 @@ Telegram warns that an API Hash cannot be revoked. Keep it private.
 3. Name it `timepulse` and deploy the starter Worker.
 4. Open **Edit Code**.
 5. Replace the starter code with the complete contents of the downloaded `worker.js`.
-6. Select **Save and Deploy**.
+6. Open **Resources** in the editor.
+7. Add a **WebAssembly** Resource named exactly `MTCUTE_WASM` and upload the release file `mtcute-simd.wasm`.
+8. Select **Save and Deploy**.
+
+`MTCUTE_WASM` is a WebAssembly Resource, not a Secret or a text variable. TimePulse passes this precompiled module directly to mtcute instead of fetching it from a `file://` URL.
 
 A custom domain is not required; the default `workers.dev` address is enough.
 
@@ -165,6 +170,10 @@ Recheck both values at [my.telegram.org/apps](https://my.telegram.org/apps). The
 
 Check Telegram's active sessions and messages, and use the resend-code option only when Telegram allows it. Telegram may deliver the code in another active Telegram session rather than by SMS.
 
+**The homepage says the mtcute WASM Resource is missing**
+
+Open **Edit Code → Resources** and add a WebAssembly Resource named exactly `MTCUTE_WASM`. Upload `mtcute-simd.wasm` from the same Release, then Save and Deploy. The file is not a Secret or a text variable.
+
 **The login flow disconnects**
 
 The flow keeps its temporary authorization state in memory while the WebSocket is open. Refresh the page and start again; no partial Session is saved.
@@ -204,7 +213,7 @@ npm test
 npm run build
 ```
 
-The build produces `worker.js` in the repository root. GitHub Releases publish **only** this file as the deployment asset.
+The build produces `worker.js` and `mtcute-simd.wasm` in the repository root. GitHub Releases publish both files as deployment assets.
 
 ## License
 
