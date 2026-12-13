@@ -1,8 +1,6 @@
 name: Build release asset
 
 on:
-  push:
-    branches: [main]
   release:
     types: [published]
 
@@ -31,8 +29,20 @@ jobs:
         run: npm run build
 
       - name: Attach worker.js to GitHub Release
-        if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" worker.js
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$EVENT_NAME" = "release" ]; then
+            TAG="$REF_NAME"
+          else
+            TAG="$(gh release list --limit 1 --json tagName --jq '.[0].tagName' 2>/dev/null || true)"
+          fi
+
+          if [ -z "$TAG" ] || [ "$TAG" = "null" ]; then
+            echo "::warning::No published Release exists yet; worker.js was built but not attached."
+            exit 0
+          fi
+
+          gh release upload "$TAG" worker.js
