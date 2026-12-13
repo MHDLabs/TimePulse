@@ -45,4 +45,4 @@ jobs:
             exit 0
           fi
 
-          gh release upload "$TAG" worker.js --clobber
+          gh release upload "$TAG" worker.js
