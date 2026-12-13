@@ -13,7 +13,7 @@ Example: `22:30`
 
 ## Release download
 
-Each published GitHub Release contains one deployment file:
+The deployment asset used for Cloudflare is:
 
 - **`worker.js`** — a self-contained Worker script with all JavaScript dependencies and the mtcute WebAssembly module embedded inside it.
 
