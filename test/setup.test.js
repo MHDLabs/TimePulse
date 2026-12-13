@@ -54,7 +54,7 @@ test("login page contains phone, code, and two-step password forms", () => {
   assert.match(page, /id="code"/);
   assert.match(page, /id="password"/);
   assert.match(page, /data-copy="TELEGRAM_SESSION"/);
-  assert.match(page, //auth/);
+  assert.ok(page.includes("/auth"));
 });
 
 test("healthy page is minimal and does not render login inputs", () => {
