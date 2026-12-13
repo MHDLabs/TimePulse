@@ -68,6 +68,6 @@ test("healthy page is minimal and does not render login inputs", () => {
 test("shows the missing WebAssembly resource setup instructions", () => {
   const page = renderSetupPage({ status: "wasm-missing" });
   assert.match(page, /MTCUTE_WASM/);
-  assert.match(page, /mtcute-simd\\.wasm/);
+  assert.match(page, /mtcute-simd\.wasm/);
   assert.match(page, /Resources/);
 });
