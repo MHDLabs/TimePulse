@@ -1,114 +1,212 @@
 # TimePulse
 
-A tiny single-user Cloudflare Worker that updates only your Telegram account's **last name** to the current Tehran time every minute.
+TimePulse is a single-user Cloudflare Worker that updates only your Telegram account's **last name** to the current Tehran time every minute.
 
 Example: `𝟐𝟐:𝟑𝟎`
 
-- JavaScript, Cloudflare Workers, Cron Trigger (`* * * * *`)
-- Telegram MTProto through [mtcute](https://github.com/mtcute/mtcute)
-- 24-hour clock, `Asia/Tehran`, mathematical bold digits
-- Never changes first name, username, or bio
-- Skips the Telegram request when the last name already matches
-- No dashboard, database, bot token, or multi-user features
+- 24-hour clock using `Asia/Tehran`
+- Mathematical Bold Unicode digits
+- Changes only the Telegram last name; first name, username, and bio are untouched
+- Uses Telegram MTProto through [mtcute](https://github.com/mtcute/mtcute)
+- Skips the profile update when the last name already matches
+- No bot token, database, or multi-user service
 
-> **Important:** This project uses a Telegram user session. The session string grants account access and must be treated like a password. Never commit it or share it. Revoke the session from Telegram **Settings → Devices** if it is exposed.
+## Download
 
-## How it works
+The GitHub Release contains one deployment file:
 
-1. A one-time local Node.js helper signs in to your Telegram account and exports an mtcute session string.
-2. Build the single-file Worker bundle with `npm run build`.
-3. Add `API_ID`, `API_HASH`, and `TELEGRAM_SESSION` as Cloudflare Worker secrets.
-4. Upload the generated `worker.js` in the Cloudflare dashboard.
-5. Add the Cron Trigger `* * * * *`.
+**[`worker.js` — latest release](https://github.com/MHDLabs/TimePulse/releases/latest/download/worker.js)**
 
-Each scheduled invocation creates an in-memory MTProto client, imports the saved session, reads the current profile, changes only `last_name` when needed, and disconnects.
+Download it to your computer. It is a bundled ES module and includes the runtime dependencies. Do not upload `src/worker.js`; that is the unbundled source file.
 
-## Requirements
+## Before deployment
 
-- A Telegram API application from https://my.telegram.org/apps
-- Node.js 22 or newer for local session setup and bundling
-- A Cloudflare Workers account with Cron Triggers enabled
-- A compatible Cloudflare Workers runtime with outbound WebSocket support
+You need:
+
+1. A Cloudflare account with Workers available. A custom domain is not required; the default `workers.dev` address is enough.
+2. A Telegram API application from [my.telegram.org/apps](https://my.telegram.org/apps).
+3. A Telegram user session string for the account you want TimePulse to update.
+
+**Important:** A Telegram session string grants access to your Telegram account. Treat it like your password. Never send it to anyone, commit it to GitHub, or paste it into a public chat.
 
 ## 1. Get Telegram API credentials
 
-Create an application at https://my.telegram.org/apps and keep its API ID and API Hash private.
+1. Open [https://my.telegram.org/apps](https://my.telegram.org/apps).
+2. Sign in with the phone number of the Telegram account that TimePulse will update.
+3. Create an application if you do not already have one.
+4. Save the numeric **API ID** and **API Hash** privately.
 
-## 2. Create the Telegram session locally
+Both values will be added to Cloudflare as Secrets later.
+
+## 2. Generate your Telegram Session
+
+Session generation is performed locally on your own computer. Node.js 22 or newer is required.
+
+Open a terminal and run:
 
 ```bash
+git clone https://github.com/MHDLabs/TimePulse.git
+cd TimePulse
 npm install
 npm run auth
 ```
 
-Follow the prompts for phone number, login code, and (if enabled) 2-step verification password. The helper prints one session string. Copy it directly into a password manager temporarily; do not paste it into source files.
+Follow the prompts for:
 
-The helper uses a separate local Node.js client only for the initial interactive sign-in. The exported session is imported by the Worker at runtime.
+- Telegram API ID
+- Telegram API Hash
+- Phone number in international format
+- Telegram login code
+- Two-step verification password, if enabled
 
-## 3. Build the release bundle
+At the end, the helper prints a **Session String**. Copy it to a password manager or another private temporary location. You do not need to run `npm run build` for this step.
 
-```bash
-npm run build
-```
+The Session is for the same Telegram account whose API credentials you used. If you expose it, revoke the session in Telegram under **Settings → Devices**.
 
-The output is **`worker.js`** in the repository root. It is a bundled ES module intended for manual upload to Cloudflare Workers. The bundle contains the application and its pinned npm dependencies; do not upload `src/worker.js` instead.
+## 3. Create the Cloudflare Worker
 
-## 4. Configure Cloudflare
+1. Sign in to the [Cloudflare Dashboard](https://dash.cloudflare.com/).
+2. Open **Workers & Pages**.
+3. Select **Create application**.
+4. Select **Create Worker** (or the equivalent Worker creation option shown in your dashboard).
+5. Name it `timepulse` and deploy the starter Worker.
+6. Open the newly created Worker and select **Edit Code**.
+7. Replace the starter code with the complete contents of the downloaded `worker.js` file.
+   - Open `worker.js` in a local text editor.
+   - Select and copy the entire file.
+   - In the Cloudflare code editor, select all existing code and paste the copied contents.
+8. Select **Save and Deploy**.
 
-Create a Worker and upload the generated `worker.js` using the dashboard's code editor/upload workflow.
+Do not create a Pages project. TimePulse is a **Worker** because its scheduled handler must run through a Cron Trigger.
 
-Add these as **Worker Secrets**, not plaintext variables:
+## 4. Add the required Secrets
 
-| Secret | Value |
+Open your Worker in the Cloudflare Dashboard:
+
+**Settings → Variables and Secrets → Add**
+
+For each item below, choose type **Secret**, enter the exact variable name, and enter its value.
+
+| Secret name | Value |
 |---|---|
-| `API_ID` | Numeric API ID from my.telegram.org |
-| `API_HASH` | API Hash from my.telegram.org |
-| `TELEGRAM_SESSION` | Session string printed by `npm run auth` |
+| `API_ID` | Numeric Telegram API ID |
+| `API_HASH` | Telegram API Hash |
+| `TELEGRAM_SESSION` | Session String created in step 2 |
 
-Then add this Cron Trigger:
+Add all three before enabling the Cron Trigger. Do not store these values as plain-text variables.
+
+Optional:
+
+| Secret name | Purpose |
+|---|---|
+| `CONTROL_TOKEN` | Enables the protected manual `POST /run` endpoint |
+
+If you add `CONTROL_TOKEN`, use a long, random value and keep it private. Without it, manual execution is disabled. Save the Secrets and select **Deploy** to apply the changes.
+
+## 5. Enable the one-minute Cron Trigger
+
+Open your Worker and go to:
+
+**Settings → Triggers → Cron Triggers → Add Cron Trigger**
+
+Enter this exact expression:
 
 ```text
 * * * * *
 ```
 
-Cron expressions are evaluated in UTC. This does not affect the displayed clock: the Worker explicitly formats time in `Asia/Tehran`.
+This means **once every minute**. Save the trigger.
 
-The Worker exposes:
-- `GET /health`: basic health response; does not contact Telegram.
-- `POST /run`: manual run, protected by the `CONTROL_TOKEN` secret. Send `Authorization: Bearer <CONTROL_TOKEN>`.
+Cloudflare Cron Triggers use **UTC**. TimePulse independently formats the profile name in `Asia/Tehran`, so the displayed time remains Tehran time. Cron changes can take several minutes to propagate; Cloudflare documents propagation of up to 15 minutes. Do not expect the first scheduled invocation immediately after saving.
 
-To enable manual runs, create a random high-entropy `CONTROL_TOKEN` Worker Secret. If it is not configured, manual runs are disabled. Do not expose this token.
+## 6. Verify the deployment
 
-## 5. Verify
+### Check the Worker endpoint
 
-Use Cloudflare **Logs** to inspect scheduled executions. A successful run logs one of:
-- `updated` — Telegram last name changed.
-- `unchanged` — already displaying the current Tehran time.
+Open your Worker's `workers.dev` URL with `/health` appended:
 
-A run can be delayed by Cloudflare scheduling or Telegram network conditions. Every-minute Cron is not a guarantee of execution at the exact second.
+```text
+https://YOUR-WORKER.YOUR-SUBDOMAIN.workers.dev/health
+```
 
-## Release downloads
+Expected response:
 
-Tag a version (for example `v1.0.0`) and publish a GitHub Release. The release workflow builds and attaches `worker.js` as a release asset. Download that asset for manual dashboard deployment.
+```json
+{"ok":true,"service":"TimePulse"}
+```
 
-## Limitations and safety
+This only checks that the Worker responds. It does not sign in to Telegram.
 
-- Telegram may apply FloodWait or other account/API restrictions. TimePulse respects FloodWait and does not retry aggressively.
-- A one-minute profile update cadence is relatively frequent. Telegram does not publish a guaranteed safe update rate; use at your own discretion.
-- If Telegram returns FloodWait, the current invocation stops. Check logs before continuing; repeated scheduled attempts can encounter the same restriction.
-- Mathematical bold digits are Unicode characters. Telegram may display them differently across clients.
-- Cloudflare Cron is best-effort scheduling, not a real-time clock.
-- The Worker uses in-memory storage for one invocation and imports the session string each time. It does not keep a long-lived Telegram connection.
-- This is an unofficial third-party project and is not affiliated with Telegram or Cloudflare.
+### Check scheduled execution
 
-## Development
+In the Cloudflare Dashboard, open:
+
+**Workers & Pages → timepulse → Observability**
+
+Inspect the logs. Successful Telegram runs write one of these events:
+
+- `updated`: the Telegram last name was changed to the current Tehran time.
+- `unchanged`: the last name already matched the current Tehran time.
+- `flood_wait`: Telegram has temporarily restricted the account action.
+
+The scheduled handler runs every minute, but Cloudflare Cron is a best-effort scheduler, not a real-time clock.
+
+### Optional: run once manually
+
+This is available only when you configured `CONTROL_TOKEN`.
+
+Send a POST request to:
+
+```text
+https://YOUR-WORKER.YOUR-SUBDOMAIN.workers.dev/run
+```
+
+with this header:
+
+```text
+Authorization: Bearer YOUR_CONTROL_TOKEN
+```
+
+The endpoint is protected. Do not share the token or put it in a public issue or screenshot.
+
+## Troubleshooting
+
+**The Worker returns `Missing required secret`**
+
+One or more of `API_ID`, `API_HASH`, or `TELEGRAM_SESSION` is missing or empty. Add it under **Settings → Variables and Secrets** as a Secret, then deploy the change.
+
+**`/health` works, but the Telegram name does not change**
+
+Check that the Cron Trigger exists and that its expression is exactly `* * * * *`. Then inspect the Worker's Observability logs. Cron changes may take up to 15 minutes to propagate.
+
+**The logs show `flood_wait`**
+
+Telegram has temporarily restricted profile updates. Stop or remove the Cron Trigger while the restriction is active. Do not keep triggering the same action every minute during a FloodWait. Re-enable the trigger only after the cooldown has passed.
+
+**The Telegram session is invalid or revoked**
+
+Generate a new Session by repeating step 2, then replace the `TELEGRAM_SESSION` Secret in Cloudflare and deploy the change.
+
+## Important limitations
+
+- Telegram does not publish a guaranteed safe rate for changing profile names every minute. This cadence is frequent and may trigger Telegram restrictions. Use it at your own discretion.
+- If Telegram returns FloodWait, the current invocation stops. TimePulse does not retry aggressively.
+- Cloudflare Cron is not guaranteed to execute at the exact second.
+- The Worker imports the session into temporary in-memory storage for each invocation; it does not keep a long-lived Telegram connection.
+- Mathematical Bold digits are Unicode characters and may render differently in some Telegram clients.
+- TimePulse is an unofficial third-party project and is not affiliated with Telegram or Cloudflare.
+
+## Build from source
+
+The source repository also supports local testing and building:
 
 ```bash
+npm install
 npm test
 npm run build
 ```
 
-See [README-fa.md](README-fa.md) for Persian documentation.
+The build produces `worker.js` in the repository root. GitHub Releases publish **only** this file as the deployment asset.
 
 ## License
 
