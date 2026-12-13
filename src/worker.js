@@ -1,4 +1,5 @@
 import { TelegramClient, MemoryStorage, WebCryptoProvider } from "@mtcute/web";
+import { mtcuteWasmModulePromise } from "timepulse:mtcute-wasm";
 import { getTehranTime, toFancyTime } from "./time.js";
 import { getSetupState, renderSetupPage } from "./setup-page.js";
 import { createAuthDiagnostic } from "./auth-diagnostics.js";
@@ -35,7 +36,7 @@ function requiredSecret(env, name) {
 }
 
 async function createTelegramClient(env, logLevel = 0) {
-  const wasmModule = await __MTCUTE_WASM_MODULE_PROMISE__;
+  const wasmModule = await mtcuteWasmModulePromise;
   const apiId = Number(requiredSecret(env, "API_ID"));
   const apiHash = requiredSecret(env, "API_HASH");
 
@@ -474,7 +475,7 @@ export default {
 
     if (request.method === "GET" && url.pathname === "/health") {
       const status = getSetupState(env);
-      const wasmReady = await __MTCUTE_WASM_MODULE_PROMISE__.then(() => true, () => false);
+      const wasmReady = await mtcuteWasmModulePromise.then(() => true, () => false);
       return json({
         ok: true,
         service: "TimePulse",
