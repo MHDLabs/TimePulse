@@ -57,10 +57,12 @@ test("login page contains phone, code, and two-step password forms", () => {
   assert.ok(page.includes("/auth"));
 });
 
-test("healthy page is minimal and does not render login inputs", () => {
-  const page = renderSetupPage({ status: "active" });
-  assert.match(page, /TIMEPULSE \/ HEALTHY/);
-  assert.match(page, /همه‌چیز آماده است/);
+test("configured page is minimal and does not perform live Telegram verification", () => {
+  const page = renderSetupPage({ status: "configured" });
+  assert.match(page, /TIMEPULSE \/ CONFIGURED/);
+  assert.match(page, /اتصال تازه‌ای به تلگرام برقرار نمی‌شود/);
+  assert.match(page, /اعتبار Session هنگام اجرای Cron/);
+  assert.doesNotMatch(page, /TIMEPULSE \/ HEALTHY/);
   assert.doesNotMatch(page, /id="phone"/);
   assert.doesNotMatch(page, /id="password"/);
 });

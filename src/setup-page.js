@@ -392,31 +392,16 @@ function loginPanel() {
     '<button id="copy-session" class="primary" type="button">کپی Session</button>' +
     '<div class="notice">۱. مقدار بالا را کپی کن.<br>۲. در Cloudflare به <b>Settings → Variables and Secrets → Add → Secret</b> برو.<br>' +
     '۳. نام را <b>TELEGRAM_SESSION</b> و مقدار را Session بالا قرار بده.<br>' +
-    '۴. Deploy بزن و این صفحه را تازه‌سازی کن. پس از تأیید Session، صفحهٔ وضعیت سالم نمایش داده می‌شود.</div></div>' +
+    '۴. Deploy بزن و این صفحه را تازه‌سازی کن. وضعیت پیکربندی نمایش داده می‌شود؛ اتصال واقعی تلگرام هنگام اجرای Cron یا مسیر اختیاری /run بررسی می‌شود.</div></div>' +
     '<div class="notice warning">ورود از طریق اتصال امن به همین Worker انجام می‌شود. شماره، کد و رمز دومرحله‌ای فقط برای انجام ورود در حافظهٔ موقت پردازش می‌شوند و در دیتابیس یا لاگ ذخیره نمی‌شوند. Session نهایی فقط به همین مرورگر برگردانده می‌شود. در طول ورود، پنجره را نبند.</div>' +
     '<p class="muted">اگر اتصال تلگرام برقرار نشد، شبکهٔ خروجی Cloudflare را بررسی کن؛ VPN روی دستگاه تو مسیر خروجی Worker را تغییر نمی‌دهد.</p>';
 }
 
-function invalidSessionPanel() {
-  return '<div class="eyebrow">03 / SESSION INVALID</div>' +
-    '<h1>Session تلگرام تأیید نشد</h1>' +
-    '<p>Worker نتوانست با Session ثبت‌شده به اکانت تلگرام وصل شود. ممکن است Session اشتباه، منقضی یا از بخش Devices لغو شده باشد.</p>' +
-    '<div class="notice warning">در Cloudflare وارد <b>Settings → Variables and Secrets</b> شو، Secret با نام <b>TELEGRAM_SESSION</b> را حذف کن و Deploy بزن. سپس صفحه را تازه‌سازی کن تا فرم ساخت Session دوباره نمایش داده شود.</div>';
-}
-
-function checkErrorPanel() {
-  return '<div class="eyebrow">VERIFYING</div>' +
-    '<h1>فعلاً ارتباط با تلگرام تأیید نشد</h1>' +
-    '<p>متغیرها ثبت شده‌اند، اما Worker نتوانست اعتبار Session را از تلگرام بررسی کند. ممکن است ارتباط موقتاً قطع باشد.</p>' +
-    '<div class="notice">چند لحظه بعد صفحه را تازه‌سازی کن. اگر مشکل ادامه داشت، لاگ‌های Worker را در Cloudflare بررسی کن.</div>' +
-    '<button class="primary" type="button" onclick="location.reload()">بررسی دوباره</button>';
-}
-
-function healthyPanel() {
+function configuredPanel() {
   return '<div class="healthy"><div class="healthy-mark">✓</div>' +
-    '<div class="eyebrow">TIMEPULSE / HEALTHY</div><h1>همه‌چیز آماده است</h1>' +
-    '<p>اتصال تلگرام و Session معتبر هستند. TimePulse آمادهٔ اجراست.</p>' +
-    '<div class="notice success">اگر Cron Trigger را با عبارت <b dir="ltr">* * * * *</b> فعال کرده باشی، نام خانوادگی اکانت هر دقیقه با ساعت تهران به‌روزرسانی می‌شود.</div>' +
+    '<div class="eyebrow">TIMEPULSE / CONFIGURED</div><h1>تنظیمات ثبت شده‌اند</h1>' +
+    '<p>API ID، API Hash و Session در تنظیمات Worker وجود دارند. برای نمایش این صفحه، اتصال تازه‌ای به تلگرام برقرار نمی‌شود.</p>' +
+    '<div class="notice success">اگر Cron Trigger را با عبارت <b dir="ltr">* * * * *</b> فعال کرده باشی، نام خانوادگی اکانت هر دقیقه با ساعت تهران به‌روزرسانی می‌شود. اعتبار Session هنگام اجرای Cron یا درخواست دستی بررسی خواهد شد.</div>' +
     '</div>';
 }
 
@@ -449,9 +434,7 @@ export function renderSetupPage(state) {
     case "missing": panel = missingPanel(state); break;
     case "invalid": panel = invalidPanel(state); break;
     case "needs-session": panel = loginPanel(); break;
-    case "session-invalid": panel = invalidSessionPanel(); break;
-    case "session-check-error": panel = checkErrorPanel(); break;
-    case "active": panel = healthyPanel(); break;
+    case "configured": panel = configuredPanel(); break;
     default: panel = '<h1>TimePulse</h1><p>وضعیت Worker مشخص نیست.</p>';
   }
 

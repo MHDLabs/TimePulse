@@ -192,35 +192,8 @@ async function updateLastName(env) {
   });
 }
 
-async function verifyStoredSession(env) {
-  let client;
-
-  try {
-    client = await createTelegramClient(env);
-    await client.start({ session: requiredSecret(env, "TELEGRAM_SESSION") });
-    return "active";
-  } catch (error) {
-    const code = errorFingerprint(error);
-    if (/AUTH_KEY_UNREGISTERED|AUTH_KEY_INVALID|SESSION_REVOKED|SESSION_EXPIRED|USER_DEACTIVATED/.test(code)) {
-      return "session-invalid";
-    }
-    return "session-check-error";
-  } finally {
-    if (client) {
-      try {
-        await client.destroy();
-      } catch {
-        // Nothing else to clean up.
-      }
-    }
-  }
-}
-
-async function homeResponse(env) {
+function homeResponse(env) {
   const state = getSetupState(env);
-  if (state.status === "configured") {
-    state.status = await verifyStoredSession(env);
-  }
   return new Response(renderSetupPage(state), { status: 200, headers: HTML_HEADERS });
 }
 

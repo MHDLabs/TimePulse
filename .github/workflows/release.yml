@@ -18,9 +18,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
 
       - name: Install dependencies
-        run: npm install --no-package-lock --ignore-scripts
+        run: npm ci --ignore-scripts
 
       - name: Test
         run: npm test
@@ -45,4 +46,4 @@ jobs:
             exit 0
           fi
 
-          gh release upload "$TAG" worker.js
+          gh release upload "$TAG" worker.js --clobber

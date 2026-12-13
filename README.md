@@ -2,10 +2,10 @@
 
 TimePulse is a single-user Cloudflare Worker that updates only your Telegram account's **last name** to the current Tehran time every minute.
 
-Example: `𝟐𝟐:𝟑𝟎`
+Example: `22:30`
 
 - 24-hour clock using `Asia/Tehran`
-- Mathematical Bold Unicode digits
+- Standard ASCII digits (`0–9`) for consistent rendering across Telegram clients
 - Changes only the Telegram last name; first name, username, and bio are untouched
 - Uses Telegram MTProto through [mtcute](https://github.com/mtcute/mtcute)
 - Skips the profile update when the last name already matches
@@ -13,11 +13,11 @@ Example: `𝟐𝟐:𝟑𝟎`
 
 ## Release download
 
-The GitHub Release contains one deployment file:
+Each published GitHub Release contains one deployment file:
 
-- **[`worker.js`](https://github.com/MHDLabs/TimePulse/releases/latest/download/worker.js)** — a self-contained Worker script with all JavaScript dependencies and the mtcute WebAssembly module embedded inside it.
+- **`worker.js`** — a self-contained Worker script with all JavaScript dependencies and the mtcute WebAssembly module embedded inside it.
 
-Download this single file. Do not upload `src/worker.js`; that is the unbundled source file.
+Open the [GitHub Releases page](https://github.com/MHDLabs/TimePulse/releases), select the version you intend to deploy, and download its `worker.js` asset. Do not upload `src/worker.js`; that is the unbundled source file. The `latest` download shortcut is intended for a stable release and may not resolve while the newest releases are marked as pre-releases.
 
 ## 1. Create your Telegram API application
 
@@ -78,7 +78,7 @@ The generated value is for the exact secret name:
 
 Copy the value. In Cloudflare, open **Settings → Variables and Secrets → Add → Secret**, create `TELEGRAM_SESSION`, paste the value, and Deploy.
 
-Refresh the Worker's root page. TimePulse checks the stored Session against Telegram. When the connection is valid, the page changes to a minimal **TIMEPULSE / HEALTHY** status.
+Refresh the Worker's root page. When the API credentials have valid formats and `TELEGRAM_SESSION` is present, the page displays **TIMEPULSE / CONFIGURED**. This is a local configuration check only: the homepage does not open a Telegram connection or verify the Session on every page view. The actual Telegram authentication is checked when a scheduled Cron run or the optional manual `POST /run` is executed.
 
 ### How the login flow handles credentials
 
@@ -87,7 +87,7 @@ Refresh the Worker's root page. TimePulse checks the stored Session against Tele
 - TimePulse does not write those values or the generated Session to a database or application logs.
 - The Session String is returned to the browser once so you can manually save it as a Cloudflare Secret.
 - The API Hash is never sent to the browser.
-- Keep the setup URL private until the Session has been configured. The setup page is intended for the Worker owner, not for public sharing.
+- The setup page and `/auth` WebSocket do not currently authenticate Worker ownership. The same-origin `Origin` check is not owner authentication. Anyone who can reach the Worker URL may access the setup flow, so keep the URL private. Access-control changes are intentionally not part of this update.
 
 Do not close the page during login. If the connection drops, start the login flow again. If Telegram is unreachable from Cloudflare, a VPN on your local computer will not change the Worker's outbound network route.
 
@@ -111,11 +111,9 @@ Cloudflare Cron uses UTC. TimePulse independently formats the profile name in `A
 
 ## 6. Verify TimePulse
 
-Open the Worker's root URL. If the API credentials and Telegram Session are valid, it shows:
+Open the Worker's root URL. **TIMEPULSE / CONFIGURED** means the required Secrets are present and their basic formats are valid. To keep page loads lightweight, the homepage does not connect to Telegram or prove that the Session is still active.
 
-**TIMEPULSE / HEALTHY**
-
-The page verifies the Telegram Session by connecting and reading the current account. It does not expose your account details.
+The `/health` endpoint reports configuration and embedded-WASM readiness; it does not perform a Telegram login check. Actual Session validity is exercised by the next scheduled run or by the optional authenticated `POST /run` endpoint. Check Cloudflare Observability for the result.
 
 The monitoring endpoint is:
 
@@ -175,13 +173,13 @@ Download `worker.js` again from the latest Release and replace the entire script
 
 The flow keeps its temporary authorization state in memory while the WebSocket is open. Refresh the page and start again; no partial Session is saved.
 
-**The homepage says the Session is invalid**
+**A scheduled run reports an invalid Session**
 
-The Session may have been revoked or copied incorrectly. Delete the `TELEGRAM_SESSION` Secret, Deploy, refresh the homepage, and generate a new one.
+The Session may have been revoked, expired, or copied incorrectly. Generate a new Session through the setup page, replace the `TELEGRAM_SESSION` Secret, Deploy, and inspect the next scheduled run. The homepage intentionally does not perform this live check.
 
-**The homepage cannot verify the Session**
+**A scheduled run cannot reach Telegram**
 
-The Worker may temporarily be unable to reach Telegram. Refresh later and inspect Cloudflare Observability logs. A local VPN on your computer does not change Cloudflare's server-side network route.
+Cloudflare may temporarily be unable to reach Telegram. Inspect Cloudflare Observability and try again after the network issue clears. A local VPN on your computer does not change Cloudflare's server-side network route.
 
 **The name does not change every minute**
 
@@ -197,7 +195,7 @@ Telegram has temporarily restricted profile updates. Stop or remove the Cron Tri
 - If Telegram returns FloodWait, the current invocation stops. TimePulse does not retry aggressively.
 - Cloudflare Cron is not guaranteed to execute at the exact second.
 - The Worker imports the Session into temporary in-memory storage for each invocation; it does not keep a long-lived Telegram connection.
-- Mathematical Bold digits are Unicode characters and may render differently in some Telegram clients.
+- TimePulse uses ordinary ASCII digits (`0–9`), rather than decorative Unicode digits, for cross-client readability.
 - TimePulse is an unofficial third-party project and is not affiliated with Telegram or Cloudflare.
 
 ## Build from source
@@ -205,12 +203,12 @@ Telegram has temporarily restricted profile updates. Stop or remove the Cron Tri
 The source repository supports local testing and building:
 
 ```bash
-npm install
+npm ci
 npm test
 npm run build
 ```
 
-The build produces one self-contained `worker.js` file. GitHub Releases publish only this deployment asset.
+Use Node.js 22 or newer and the committed dependency lockfile. The build produces one self-contained `worker.js` file. GitHub Releases publish only this deployment asset. Use `npm ci` rather than `npm install` for reproducible installs from the lockfile.
 
 ## License
 
