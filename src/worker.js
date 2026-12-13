@@ -1,6 +1,6 @@
 import { TelegramClient, MemoryStorage, WebCryptoProvider } from "@mtcute/web";
 import { mtcuteWasmModulePromise } from "timepulse:mtcute-wasm";
-import { getTehranTime, toFancyTime } from "./time.js";
+import { getTehranTime } from "./time.js";
 import { getSetupState, renderSetupPage } from "./setup-page.js";
 import { createAuthDiagnostic } from "./auth-diagnostics.js";
 
@@ -149,7 +149,7 @@ function authErrorMessage(error, stage) {
 async function updateLastName(env) {
   return measureStage("scheduled_total", async () => {
     const session = requiredSecret(env, "TELEGRAM_SESSION");
-    const lastName = toFancyTime(getTehranTime());
+    const lastName = getTehranTime();
     const client = await createTelegramClient(env, 1);
 
     try {
