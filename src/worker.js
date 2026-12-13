@@ -114,8 +114,7 @@ async function updateLastName(env) {
   const client = await createTelegramClient(env, 1);
 
   try {
-    await client.start({ session });
-    const me = await client.getMe();
+    const me = await client.start({ session });
 
     if (me.lastName === lastName) {
       console.log(JSON.stringify({ event: "unchanged", lastName }));
@@ -149,7 +148,6 @@ async function verifyStoredSession(env) {
   try {
     client = await createTelegramClient(env);
     await client.start({ session: requiredSecret(env, "TELEGRAM_SESSION") });
-    await client.getMe();
     return "active";
   } catch (error) {
     const code = errorFingerprint(error);
