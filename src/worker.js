@@ -23,6 +23,30 @@ const AUTH_RATE_WINDOW_MS = 15 * 60 * 1000;
 const AUTH_RATE_LIMIT = 4;
 const authAttempts = new Map();
 
+async function measureStage(stage, action) {
+  const startedAt = performance.now();
+
+  try {
+    const result = await action();
+    console.log(JSON.stringify({
+      event: "timepulse_stage",
+      stage,
+      status: "ok",
+      durationMs: Number((performance.now() - startedAt).toFixed(1))
+    }));
+    return result;
+  } catch (error) {
+    console.error(JSON.stringify({
+      event: "timepulse_stage",
+      stage,
+      status: "error",
+      durationMs: Number((performance.now() - startedAt).toFixed(1)),
+      errorName: String(error?.name ?? "Error")
+    }));
+    throw error;
+  }
+}
+
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
 }
@@ -36,25 +60,38 @@ function requiredSecret(env, name) {
 }
 
 async function createTelegramClient(env, logLevel = 0) {
-  const wasmModule = await mtcuteWasmModulePromise;
-  const apiId = Number(requiredSecret(env, "API_ID"));
-  const apiHash = requiredSecret(env, "API_HASH");
+  const wasmModule = await measureStage(
+    "wasm_module_ready",
+    () => mtcuteWasmModulePromise
+  );
+  const { apiId, apiHash } = await measureStage(
+    "validate_telegram_config",
+    () => {
+      const apiId = Number(requiredSecret(env, "API_ID"));
+      const apiHash = requiredSecret(env, "API_HASH");
 
-  if (!Number.isSafeInteger(apiId) || apiId <= 0) {
-    throw new Error("API_ID must be a positive integer");
-  }
-  if (!/^[a-f0-9]{32}$/i.test(apiHash)) {
-    throw new Error("API_HASH must be 32 hexadecimal characters");
-  }
+      if (!Number.isSafeInteger(apiId) || apiId <= 0) {
+        throw new Error("API_ID must be a positive integer");
+      }
+      if (!/^[a-f0-9]{32}$/i.test(apiHash)) {
+        throw new Error("API_HASH must be 32 hexadecimal characters");
+      }
 
-  return new TelegramClient({
-    apiId,
-    apiHash,
-    storage: new MemoryStorage(),
-    updates: false,
-    logLevel,
-    crypto: new WebCryptoProvider({ wasmInput: wasmModule })
-  });
+      return { apiId, apiHash };
+    }
+  );
+
+  return measureStage(
+    "construct_telegram_client",
+    () => new TelegramClient({
+      apiId,
+      apiHash,
+      storage: new MemoryStorage(),
+      updates: false,
+      logLevel,
+      crypto: new WebCryptoProvider({ wasmInput: wasmModule })
+    })
+  );
 }
 
 function isFloodWait(error) {
@@ -110,37 +147,49 @@ function authErrorMessage(error, stage) {
 }
 
 async function updateLastName(env) {
-  const session = requiredSecret(env, "TELEGRAM_SESSION");
-  const lastName = toFancyTime(getTehranTime());
-  const client = await createTelegramClient(env, 1);
+  return measureStage("scheduled_total", async () => {
+    const session = requiredSecret(env, "TELEGRAM_SESSION");
+    const lastName = toFancyTime(getTehranTime());
+    const client = await createTelegramClient(env, 1);
 
-  try {
-    const me = await client.start({ session });
-
-    if (me.lastName === lastName) {
-      console.log(JSON.stringify({ event: "unchanged", lastName }));
-      return { status: "unchanged", lastName };
-    }
-
-    // Only lastName is passed. First name and bio are deliberately untouched.
-    await client.updateProfile({ lastName });
-    console.log(JSON.stringify({ event: "updated", lastName }));
-    return { status: "updated", lastName };
-  } catch (error) {
-    if (isFloodWait(error)) {
-      console.warn(JSON.stringify({
-        event: "flood_wait",
-        seconds: Number.isFinite(error?.seconds) ? error.seconds : null
-      }));
-    }
-    throw error;
-  } finally {
     try {
-      await client.disconnect();
-    } catch (disconnectError) {
-      console.warn("Telegram disconnect warning:", disconnectError?.message ?? "unknown");
+      const me = await measureStage(
+        "mtproto_start",
+        () => client.start({ session })
+      );
+      const unchanged = await measureStage(
+        "profile_compare",
+        () => me.lastName === lastName
+      );
+
+      if (unchanged) {
+        console.log(JSON.stringify({ event: "unchanged", lastName }));
+        return { status: "unchanged", lastName };
+      }
+
+      // Only lastName is passed. First name and bio are deliberately untouched.
+      await measureStage(
+        "profile_update",
+        () => client.updateProfile({ lastName })
+      );
+      console.log(JSON.stringify({ event: "updated", lastName }));
+      return { status: "updated", lastName };
+    } catch (error) {
+      if (isFloodWait(error)) {
+        console.warn(JSON.stringify({
+          event: "flood_wait",
+          seconds: Number.isFinite(error?.seconds) ? error.seconds : null
+        }));
+      }
+      throw error;
+    } finally {
+      try {
+        await measureStage("telegram_disconnect", () => client.disconnect());
+      } catch (disconnectError) {
+        console.warn("Telegram disconnect warning:", disconnectError?.message ?? "unknown");
+      }
     }
-  }
+  });
 }
 
 async function verifyStoredSession(env) {
