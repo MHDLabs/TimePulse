@@ -1,8 +1,3 @@
-const FANCY_DIGITS = Object.freeze({
-  "0": "𝟎", "1": "𝟏", "2": "𝟐", "3": "𝟑", "4": "𝟒",
-  "5": "𝟓", "6": "𝟔", "7": "𝟕", "8": "𝟖", "9": "𝟗"
-});
-
 export function getTehranTime(date = new Date()) {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Tehran",
@@ -19,8 +14,4 @@ export function getTehranTime(date = new Date()) {
   }
 
   return `${hour}:${minute}`;
-}
-
-export function toFancyTime(time) {
-  return [...time].map((char) => FANCY_DIGITS[char] ?? char).join("");
 }
