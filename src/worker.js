@@ -1,6 +1,7 @@
 import { TelegramClient, MemoryStorage } from "@mtcute/web";
 import { getTehranTime, toFancyTime } from "./time.js";
 import { getSetupState, renderSetupPage } from "./setup-page.js";
+import { createAuthDiagnostic } from "./auth-diagnostics.js";
 
 const JSON_HEADERS = {
   "content-type": "application/json; charset=utf-8",
@@ -309,15 +310,29 @@ function handleAuthSocket(request, env) {
       }
 
       state.phone = phone;
-      state.client = new TelegramClient({
-        apiId: Number(requiredSecret(env, "API_ID")),
-        apiHash: requiredSecret(env, "API_HASH"),
-        storage: new MemoryStorage(),
-        updates: false,
-        logLevel: 0
-      });
+      let sent;
+      try {
+        state.client = new TelegramClient({
+          apiId: Number(requiredSecret(env, "API_ID")),
+          apiHash: requiredSecret(env, "API_HASH"),
+          storage: new MemoryStorage(),
+          updates: false,
+          logLevel: 0
+        });
 
-      const sent = await state.client.sendCode({ phone });
+        sent = await state.client.sendCode({ phone });
+      } catch (error) {
+        console.error(JSON.stringify({
+          ...createAuthDiagnostic("send_code", error, [
+            phone,
+            env.API_HASH,
+            env.TELEGRAM_SESSION
+          ]),
+          transport: "mtcute-websocket",
+          api_credentials_format_validated: true
+        }));
+        throw error;
+      }
       if (!sent || !sent.phoneCodeHash) {
         throw new Error("Telegram did not return a confirmation code");
       }
