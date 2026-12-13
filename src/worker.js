@@ -34,15 +34,8 @@ function requiredSecret(env, name) {
   return String(value).trim();
 }
 
-function isMtcuteWasmModule(value) {
-  return typeof WebAssembly !== "undefined" && value instanceof WebAssembly.Module;
-}
-
-function createTelegramClient(env, logLevel = 0) {
-  if (!isMtcuteWasmModule(env.MTCUTE_WASM)) {
-    throw new Error("Missing Cloudflare WebAssembly Resource binding: MTCUTE_WASM");
-  }
-
+async function createTelegramClient(env, logLevel = 0) {
+  const wasmModule = await __MTCUTE_WASM_MODULE_PROMISE__;
   const apiId = Number(requiredSecret(env, "API_ID"));
   const apiHash = requiredSecret(env, "API_HASH");
 
@@ -59,7 +52,7 @@ function createTelegramClient(env, logLevel = 0) {
     storage: new MemoryStorage(),
     updates: false,
     logLevel,
-    crypto: new WebCryptoProvider({ wasmInput: env.MTCUTE_WASM })
+    crypto: new WebCryptoProvider({ wasmInput: wasmModule })
   });
 }
 
@@ -118,7 +111,7 @@ function authErrorMessage(error, stage) {
 async function updateLastName(env) {
   const session = requiredSecret(env, "TELEGRAM_SESSION");
   const lastName = toFancyTime(getTehranTime());
-  const client = createTelegramClient(env, 1);
+  const client = await createTelegramClient(env, 1);
 
   try {
     await client.start({ session });
@@ -154,7 +147,7 @@ async function verifyStoredSession(env) {
   let client;
 
   try {
-    client = createTelegramClient(env);
+    client = await createTelegramClient(env);
     await client.start({ session: requiredSecret(env, "TELEGRAM_SESSION") });
     await client.getMe();
     return "active";
@@ -177,9 +170,7 @@ async function verifyStoredSession(env) {
 
 async function homeResponse(env) {
   const state = getSetupState(env);
-  if (["needs-session", "configured"].includes(state.status) && !isMtcuteWasmModule(env.MTCUTE_WASM)) {
-    state.status = "wasm-missing";
-  } else if (state.status === "configured") {
+  if (state.status === "configured") {
     state.status = await verifyStoredSession(env);
   }
   return new Response(renderSetupPage(state), { status: 200, headers: HTML_HEADERS });
@@ -216,7 +207,7 @@ function handleAuthSocket(request, env) {
   }
 
   const setup = getSetupState(env);
-  if (setup.status !== "needs-session" || !isMtcuteWasmModule(env.MTCUTE_WASM)) {
+  if (setup.status !== "needs-session") {
     return json({ ok: false, error: "Session setup is not currently available" }, 409);
   }
 
@@ -324,7 +315,7 @@ function handleAuthSocket(request, env) {
       state.phone = phone;
       let sent;
       try {
-        state.client = createTelegramClient(env);
+        state.client = await createTelegramClient(env);
         sent = await state.client.sendCode({ phone });
       } catch (error) {
         console.error(JSON.stringify({
@@ -485,7 +476,7 @@ export default {
 
     if (request.method === "GET" && url.pathname === "/health") {
       const status = getSetupState(env);
-      const wasmReady = isMtcuteWasmModule(env.MTCUTE_WASM);
+      const wasmReady = await __MTCUTE_WASM_MODULE_PROMISE__.then(() => true, () => false);
       return json({
         ok: true,
         service: "TimePulse",

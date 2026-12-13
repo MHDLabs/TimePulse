@@ -13,12 +13,11 @@
 
 ## دریافت فایل آمادهٔ استقرار
 
-در GitHub Release دو فایل برای استقرار منتشر می‌شود:
+در GitHub Release فقط یک فایل برای استقرار منتشر می‌شود:
 
-- **[`worker.js`](https://github.com/MHDLabs/TimePulse/releases/latest/download/worker.js)** — کد Worker.
-- **[`mtcute-simd.wasm`](https://github.com/MHDLabs/TimePulse/releases/latest/download/mtcute-simd.wasm)** — ماژول WebAssembly موردنیاز کتابخانهٔ mtcute.
+- **[`worker.js`](https://github.com/MHDLabs/TimePulse/releases/latest/download/worker.js)** — کد کامل Worker که تمام وابستگی‌های JavaScript و ماژول WebAssembly کتابخانهٔ mtcute داخل خودش جاسازی شده‌اند.
 
-هر دو فایل را دانلود کن. فایل `src/worker.js` سورس خام است و نباید به‌جای فایل Release آپلود شود.
+فقط همین فایل را دانلود کن. فایل `src/worker.js` سورس خام است و نباید به‌جای فایل Release آپلود شود.
 
 ## مرحلهٔ ۱: ساخت Telegram API Application
 
@@ -44,11 +43,9 @@
 
 ۵. تمام کد اولیه را با محتوای کامل فایل دانلودشدهٔ `worker.js` جایگزین کن.
 
-۶. در بالای ویرایشگر وارد بخش **Resources** شو.
-۷. یک Resource از نوع **WebAssembly** با نام دقیق `MTCUTE_WASM` بساز و فایل `mtcute-simd.wasm` دانلودشده از همان Release را بارگذاری کن.
-۸. روی **Save and Deploy** بزن.
+۶. روی **Save and Deploy** بزن.
 
-`MTCUTE_WASM` یک Resource از نوع WebAssembly است، نه Secret یا متغیر متنی. TimePulse این ماژول ازپیش‌کامپایل‌شده را مستقیم به mtcute می‌دهد و دیگر تلاش نمی‌کند آن را از مسیر `file://` بارگذاری کند.
+فایل Release مستقل است: تمام وابستگی‌های JavaScript و بایت‌های WebAssembly موردنیاز mtcute داخل همان `worker.js` جاسازی شده‌اند. هیچ فایل جانبی، Binding، Resource، تنظیمات Wrangler یا نصب وابستگی لازم نیست.
 
 نیازی به دامنهٔ اختصاصی نیست؛ آدرس پیش‌فرض `workers.dev` کافی است.
 
@@ -184,9 +181,9 @@ Authorization: Bearer YOUR_CONTROL_TOKEN
 
 پیام‌ها و نشست‌های فعال تلگرام را بررسی کن. فقط وقتی تلگرام اجازه می‌دهد از گزینهٔ ارسال مجدد کد استفاده کن. گاهی کد به‌جای SMS در نشست فعال تلگرام فرستاده می‌شود.
 
-**صفحه می‌گوید Resource مربوط به WASM وجود ندارد**
+**فرایند ورود خطای داخلی WASM می‌دهد**
 
-وارد **Edit Code → Resources** شو و یک Resource از نوع WebAssembly با نام دقیق `MTCUTE_WASM` بساز. فایل `mtcute-simd.wasm` را از همان Release بارگذاری کن و Save and Deploy بزن. این فایل Secret یا متغیر متنی نیست.
+فایل `worker.js` را دوباره از آخرین Release دانلود کن و تمام کد Worker را در **Edit Code** جایگزین کن. نسخهٔ Release مستقل است و به فایل WASM جداگانه نیاز ندارد.
 
 **فرایند ورود قطع می‌شود**
 
@@ -227,7 +224,7 @@ npm test
 npm run build
 ```
 
-خروجی Build شامل دو فایل `worker.js` و `mtcute-simd.wasm` در ریشهٔ مخزن است. هر دو فایل به‌عنوان Asset استقرار در GitHub Release منتشر می‌شوند.
+خروجی Build فقط یک فایل مستقل `worker.js` است. در GitHub Release نیز فقط همین فایل به‌عنوان Asset استقرار منتشر می‌شود.
 
 ## مجوز
 

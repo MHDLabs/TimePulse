@@ -65,9 +65,7 @@ test("healthy page is minimal and does not render login inputs", () => {
   assert.doesNotMatch(page, /id="password"/);
 });
 
-test("shows the missing WebAssembly resource setup instructions", () => {
-  const page = renderSetupPage({ status: "wasm-missing" });
-  assert.match(page, /MTCUTE_WASM/);
-  assert.match(page, /mtcute-simd\.wasm/);
-  assert.match(page, /Resources/);
+test("login page does not require an external WebAssembly resource", () => {
+  const page = renderSetupPage({ status: "needs-session" });
+  assert.doesNotMatch(page, /MTCUTE_WASM|mtcute-simd\.wasm|Resources/);
 });

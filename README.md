@@ -13,12 +13,11 @@ Example: `𝟐𝟐:𝟑𝟎`
 
 ## Release download
 
-The GitHub Release contains two deployment files:
+The GitHub Release contains one deployment file:
 
-- **[`worker.js`](https://github.com/MHDLabs/TimePulse/releases/latest/download/worker.js)** — the Worker script.
-- **[`mtcute-simd.wasm`](https://github.com/MHDLabs/TimePulse/releases/latest/download/mtcute-simd.wasm)** — the WebAssembly module required by mtcute.
+- **[`worker.js`](https://github.com/MHDLabs/TimePulse/releases/latest/download/worker.js)** — a self-contained Worker script with all JavaScript dependencies and the mtcute WebAssembly module embedded inside it.
 
-Download both files. Do not upload `src/worker.js`; that is the unbundled source file.
+Download this single file. Do not upload `src/worker.js`; that is the unbundled source file.
 
 ## 1. Create your Telegram API application
 
@@ -36,11 +35,9 @@ Telegram warns that an API Hash cannot be revoked. Keep it private.
 3. Name it `timepulse` and deploy the starter Worker.
 4. Open **Edit Code**.
 5. Replace the starter code with the complete contents of the downloaded `worker.js`.
-6. Open **Resources** in the editor.
-7. Add a **WebAssembly** Resource named exactly `MTCUTE_WASM` and upload the release file `mtcute-simd.wasm`.
-8. Select **Save and Deploy**.
+6. Select **Save and Deploy**.
 
-`MTCUTE_WASM` is a WebAssembly Resource, not a Secret or a text variable. TimePulse passes this precompiled module directly to mtcute instead of fetching it from a `file://` URL.
+The release file is self-contained: all JavaScript dependencies and the mtcute WebAssembly binary are embedded in `worker.js`. No extra file, binding, Resource, Wrangler configuration, or dependency installation is required.
 
 A custom domain is not required; the default `workers.dev` address is enough.
 
@@ -170,9 +167,9 @@ Recheck both values at [my.telegram.org/apps](https://my.telegram.org/apps). The
 
 Check Telegram's active sessions and messages, and use the resend-code option only when Telegram allows it. Telegram may deliver the code in another active Telegram session rather than by SMS.
 
-**The homepage says the mtcute WASM Resource is missing**
+**The login flow reports an internal WASM initialization error**
 
-Open **Edit Code → Resources** and add a WebAssembly Resource named exactly `MTCUTE_WASM`. Upload `mtcute-simd.wasm` from the same Release, then Save and Deploy. The file is not a Secret or a text variable.
+Download `worker.js` again from the latest Release and replace the entire script in **Edit Code**. The release is self-contained and does not need a separate WASM file.
 
 **The login flow disconnects**
 
@@ -213,7 +210,7 @@ npm test
 npm run build
 ```
 
-The build produces `worker.js` and `mtcute-simd.wasm` in the repository root. GitHub Releases publish both files as deployment assets.
+The build produces one self-contained `worker.js` file. GitHub Releases publish only this deployment asset.
 
 ## License
 
