@@ -4,9 +4,8 @@ This document describes the schema implemented by `migrations/0001_initial.sql` 
 
 ## Goals
 
-- Version 1 allows one configured owner only.
-- Ownership is explicit from the first schema migration, so future multi-user work does not require rewriting all tables.
-- One user may own multiple Telegram accounts in a future release.
+- Any Telegram user can self-register by starting the bot in a private chat; `OWNER_TELEGRAM_ID` remains the single configured owner and all other users are `member`.
+- Every user currently owns at most one active/pending Telegram account; the schema and repository enforce ownership through `user_id` and composite foreign keys.
 - Each service instance belongs to exactly one user and one Telegram account.
 - MTProto session material is persisted only as authenticated ciphertext.
 - Schema changes are migration-based and never silently applied by ad-hoc table edits.
@@ -40,13 +39,13 @@ One row represents an identity allowed to use the TimePulse bot.
 - `status`: `active`, `suspended` or `deleted`.
 - `created_at`, `updated_at`: UTC ISO-8601 timestamps.
 
-A partial unique index allows at most one non-deleted owner. Version 1 bootstraps the configured `OWNER_TELEGRAM_ID` and rejects any different existing database owner. It does not create new users from incoming Telegram messages.
+A partial unique index allows at most one non-deleted owner. Startup bootstraps the configured `OWNER_TELEGRAM_ID`. On private `/start`, `get_or_create_user` atomically inserts a member row or returns the existing active profile. Suspended/deleted profiles are not silently reactivated, and a role conflict is rejected.
 
 ### `telegram_accounts`
 
 - `id`: internal UUID string.
 - `user_id`: owning TimePulse user.
-- `telegram_user_id`: Telegram identity bound to the account. It is null before login and after revocation. During the short `revocation_pending` recovery stage it contains the configured expected owner ID, not a claim that the remote identity has already been verified; `active` is written only after an exact MTProto identity check.
+- `telegram_user_id`: Telegram identity bound to the account. It is null before login and after revocation. During the short `revocation_pending` recovery stage it contains the requesting user's expected Telegram ID, not a claim that the remote identity has already been verified; `active` is written only after an exact MTProto identity check.
 - `status`: `pending_auth`, `active`, `reauth_required`, `revocation_pending` or `revoked`.
 - `session_ciphertext`: versioned AES-GCM envelope, never plaintext. A session may temporarily be stored while the row is `revocation_pending` immediately after Telegram sign-in and before identity verification; it is promoted to `active` only after verification.
 - `session_key_id`, `session_format_version`: encryption metadata.
@@ -87,7 +86,8 @@ Stores the monotonically increasing migration version, migration name and UTC ap
 - Every account is owned by one `users.id`.
 - Every service instance references both the owner and account using a composite foreign key.
 - User-facing application queries require the resolved owner ID, even in the single-user release. A few internal lookups use the account UUID directly after ownership has been established.
-- The bot additionally checks the incoming Telegram actor against `OWNER_TELEGRAM_ID` before calling owner-scoped operations.
+- The bot resolves the incoming private-chat actor to their own active `users.id`; only `/start` can create a new member profile. All commands and callbacks use that resolved user ID for account and service queries.
+- Authentication verifies the contact owner and final MTProto identity against the same stored Telegram user ID. Session encryption binds ciphertext to both internal user ID and account ID.
 - The database owner bootstrap refuses implicit reassignment.
 
 ## Authentication and restart behavior
