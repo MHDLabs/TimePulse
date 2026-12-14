@@ -1,99 +1,72 @@
 # TimePulse Roadmap
 
-This roadmap describes planned work. An item is complete only when the corresponding code, tests, or documentation exists in the repository and the result has been verified. No delivery dates are promised.
+An item is complete only after the code exists and its behavior has been verified. Deployment configuration and real Telegram account tests require operator-provided credentials.
 
-## Phase 0 — Documentation and design
+## Phase 0 — Documentation and architecture
 
 - [x] Remove the legacy JavaScript/Cloudflare implementation from the working tree while preserving Git history.
-- [x] Document the Python product direction and one-process runtime.
-- [x] Document the authentication security model.
-- [x] Document Bot-Hosting network and persistence expectations.
-- [x] Define a multi-user-ready database model with a single-owner version 1 policy.
-- [ ] Review and approve the final documentation set before implementation.
+- [x] Define the Python one-process runtime.
+- [x] Define the multi-user-ready relational model with owner-only version 1 policy.
+- [x] Define the authentication, session encryption and reverse-proxy security requirements.
+- [x] Document Bot-Hosting deployment expectations.
 
 ## Phase 1 — Python foundation
 
-- [ ] Create the Python package structure and application entry point.
-- [ ] Add centralized configuration validation and .env.example.
-- [ ] Add structured logging and secret redaction.
-- [ ] Add SQLite/aiosqlite connection management.
-- [ ] Add the initial schema migration and migration runner.
-- [ ] Add owner bootstrap and owner-scoped repositories.
-- [ ] Add unit tests for configuration, migrations, constraints, and tenant isolation.
-- [ ] Add linting and formatting configuration.
+- [x] Add Python entry point and package structure.
+- [x] Add centralized environment validation.
+- [x] Add SQLite connection management, WAL, foreign keys and serialized transactions.
+- [x] Add the initial schema migration and owner bootstrap.
+- [x] Add explicit owner/account/service relationships and repository-style database boundaries.
+- [x] Add AES-256-GCM session encryption and token hashing.
+- [x] Add tests for time formatting, configuration, encryption and schema ownership constraints.
+- [ ] Run the asynchronous SQLite adapter/integration tests in an environment with all pinned runtime dependencies installed.
 
-## Phase 2 — Telegram bot foundation
+## Phase 2 — Telegram bot
 
-- [ ] Integrate aiogram with long polling.
-- [ ] Implement owner identification and authorization using OWNER_TELEGRAM_ID.
-- [ ] Implement /start and safe onboarding.
-- [ ] Implement self-contact sharing and sender/contact validation.
-- [ ] Add the main bot menu and basic status views.
-- [ ] Keep handlers thin and route operations through application services.
+- [x] Integrate aiogram with long polling.
+- [x] Enforce `OWNER_TELEGRAM_ID` on every handler.
+- [x] Implement `/start`, `/status`, Contact Sharing and inline management controls.
+- [x] Keep bot handlers separate from authentication and service implementation.
 
-## Phase 3 — Authentication
+## Phase 3 — Account authentication
 
-- [ ] Add Telethon client management and in-memory pending login clients.
-- [ ] Request login codes without interactive terminal prompts.
-- [ ] Add random, single-use, short-lived, owner-bound browser links.
-- [ ] Add hashed link and browser-session token storage.
-- [ ] Add the temporary aiohttp browser flow over the platform HTTPS Edge.
-- [ ] Add code submission and two-step verification.
-- [ ] Add rate limits, attempt limits, Origin/Host checks, and safe headers.
-- [ ] Verify the logged-in Telegram identity before accepting a session.
-- [ ] Encrypt StringSession material with AES-256-GCM before persistence.
-- [ ] Invalidate pending challenges on restart, expiry, failure, and cancellation.
-- [ ] Test success, failure, expiry, replay, mismatch, and restart scenarios.
+- [x] Add temporary Telethon in-memory clients.
+- [x] Request Telegram login codes without terminal interaction.
+- [x] Add owner-bound, single-use, short-lived browser links.
+- [x] Keep link and browser session tokens hashed in the database.
+- [x] Add the temporary aiohttp authentication page.
+- [x] Add login code and two-step verification handling.
+- [x] Verify the final Telegram account ID against the configured owner.
+- [x] Encrypt persisted StringSessions and restore active clients after restart.
+- [x] Invalidate pending login flows on restart.
+- [x] Add remote logout confirmation and revocation-pending recovery state.
 
-## Phase 4 — Core lifecycle and service registry
+## Phase 4 — Core and first service
 
-- [ ] Implement application startup and graceful shutdown.
-- [ ] Implement account restoration and identity verification.
-- [ ] Implement the static service registry.
-- [ ] Implement the scheduler and per-service-instance overlap prevention.
-- [ ] Persist service enablement and runtime status.
-- [ ] Recover enabled services only after account validation.
+- [x] Add the service scheduler and wake-up signaling.
+- [x] Add the Last Name service using `Asia/Tehran` and ASCII `HH:MM` output.
+- [x] Skip profile changes when the existing last name already matches.
+- [x] Handle FloodWait with a service-specific cooldown.
+- [x] Add bot controls to enable, disable, inspect and disconnect.
 
-## Phase 5 — First service: Tehran-time Last Name
+## Phase 5 — Hosting and operations
 
-- [ ] Implement Asia/Tehran time handling.
-- [ ] Format 24-hour time with ASCII digits.
-- [ ] Read current profile and skip unchanged values.
-- [ ] Update Last Name at the validated schedule.
-- [ ] Respect Telegram FloodWait exactly.
-- [ ] Isolate network errors and per-account service failures.
-- [ ] Add bot controls for enable, pause, resume, and status.
-- [ ] Add unit tests and fake-client integration tests.
+- [x] Add Bot-Hosting-compatible `main.py`, `requirements.txt` and `SERVER_PORT` handling.
+- [x] Bind the temporary HTTP server to `0.0.0.0`.
+- [x] Validate canonical Host, HTTPS forwarding and browser Origin.
+- [x] Add SQLite online backup utility with retention.
+- [ ] Install pinned dependencies in a clean Python 3.14 target runtime, run the full test suite, and run `ruff check .` plus `ruff format --check .`.
+- [ ] Configure deployment secrets, public HTTPS domain and persistent storage.
+- [ ] Complete real Telegram login, 2FA, Restart recovery and remote logout tests on the target host.
+- [ ] Confirm the public GitHub `main` branch contains the implementation and deploy from the public repository link.
 
-## Phase 6 — Hosting and reliability
+## Future — Multi-user access
 
-- [ ] Adapt the selected Bot-Hosting template's install/startup contract.
-- [ ] Bind aiohttp to 0.0.0.0:$SERVER_PORT.
-- [ ] Verify the canonical HTTPS domain and reverse-proxy behavior.
-- [ ] Verify persistent SQLite storage and restart recovery.
-- [ ] Add SQLite-consistent backup/export and restore verification.
-- [ ] Verify session key backup and recovery separately.
-- [ ] Test graceful shutdown and automatic process restart.
-- [ ] Perform a real owner login and service test on the host.
-- [ ] Document only the checks that were actually completed.
+- [ ] Define invitation/registration policy and identity verification.
+- [ ] Add roles, quotas, service limits and user lifecycle controls.
+- [ ] Add per-user account limits and user-facing isolation tests.
+- [ ] Revisit PostgreSQL before introducing multiple application processes or hosts.
 
-## Phase 7 — Future multi-user support
+## Release gate
 
-Not part of the first release. Before enabling it:
-
-- [ ] Implement explicit registration or invitation policy.
-- [ ] Define owner/admin/member roles and permissions.
-- [ ] Add per-user and per-account quotas.
-- [ ] Add account ownership verification for each user.
-- [ ] Add cross-user isolation tests for every repository and service action.
-- [ ] Add per-user rate limits and abuse controls.
-- [ ] Review resource usage and whether SQLite still fits the deployment model.
-- [ ] Consider PostgreSQL before introducing multiple app processes or hosts.
-
-## Future service ideas
-
-These are possibilities only, not scheduled commitments:
-
-- Profile and Bio utilities.
-- Additional account customization.
-- Other Telegram account-management utilities.
+TimePulse is not considered production-ready until every unchecked hosting/integration item above is complete. A successful import/build is not proof that Telegram authentication, public HTTPS, persistent storage or session recovery works on a live deployment.

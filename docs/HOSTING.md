@@ -1,108 +1,79 @@
 # Hosting Guide
 
-> TimePulse is not deployable yet. This document records the intended Bot-Hosting setup and the operational constraints that the implementation must satisfy.
+## Target
 
-## Selected target
+TimePulse is configured for the Bot-Hosting Python application runtime and public GitHub deployment flow.
 
-[Bot-Hosting Python Telegram bot template](https://bot-hosting.net/dash/templates/view/telegram-bot-starter-python)
+- [Create a deployment](https://bot-hosting.net/docs/guides/create-a-deployment)
+- [Deploy from GitHub](https://bot-hosting.net/docs/guides/clone-a-github-repository)
+- [Set up a deployment](https://bot-hosting.net/docs/guides/set-up-a-deployment)
+- [Network and ports](https://bot-hosting.net/docs/deployments/network-and-ports)
 
-Re-check the template, current plan limits, platform policy, runtime version, and startup command immediately before deployment. Do not assume resource limits or pricing from an old setup.
+Re-check plan limits and current platform behavior before the actual deployment; platform plans and runtime versions can change.
+
+## Deployment wizard
+
+1. Choose **Application**.
+2. Choose **GitHub**, then enter the public repository URL `https://github.com/MHDLabs/TimePulse`.
+3. Select branch `main` and enable auto-pull at restart.
+4. Select Python 3.14 or another supported Python version 3.11+.
+5. Use `main.py` as the entry file. Bot-Hosting's Python startup flow installs from `requirements.txt`.
+6. Add the required environment values as platform environment variables; mark secrets as Secret.
+7. Activate a public HTTPS domain.
+8. Set `PUBLIC_BASE_URL` to the exact origin of that domain.
+9. Keep `data/` on persistent deployment storage.
+10. Start and inspect console output.
+
+The current Bot-Hosting documentation also supports a prefilled public-repository deployment URL:
+
+`https://bot-hosting.net/deploy?source=github&repo=MHDLabs/TimePulse&branch=main&name=TimePulse`
 
 ## Process and network
 
-Run one Python process containing aiogram using outbound long polling, the active Telethon client manager, the temporary aiohttp authentication server, the service scheduler, and SQLite/aiosqlite repositories.
+One Python process runs aiogram long polling, Telethon clients, aiohttp, the scheduler and SQLite. Long polling is outbound and does not need an inbound webhook port.
 
-The bot does not need an inbound webhook port. The temporary browser authentication page uses the platform's primary web port.
+The application reads `SERVER_PORT` and binds aiohttp to `0.0.0.0`. Do not hard-code the port or bind only to `127.0.0.1`.
 
-Bot-Hosting assigns the primary port through SERVER_PORT. The app must read that variable at startup and bind aiohttp to 0.0.0.0. Never hard-code a port or bind only to 127.0.0.1.
+## HTTPS edge
 
-## HTTPS and reverse proxy
+The public browser connects over HTTPS to the Bot-Hosting Edge. Edge terminates TLS and forwards the request to the application. The app does not install a second TLS listener on that primary port.
 
-The platform Edge handles the visitor's HTTPS connection and forwards plain HTTP to the deployment's primary port. Do not configure a second TLS listener inside aiohttp for that same port.
+Bot-Hosting Edge replaces and forwards the standard `Host` and `X-Forwarded-Proto: https` headers for public-domain requests. The primary node port can also be reached directly without TLS; never use that address for browser login, and keep the canonical HTTPS domain as the only advertised authentication URL.
 
-Required application behavior:
+The browser flow requires:
 
-- Configure a canonical PUBLIC_BASE_URL beginning with https://.
-- Generate authentication links only from that configured base URL, never from request Host headers.
-- Accept only the expected public hostname.
-- Require the expected forwarded HTTPS context from the platform Edge for browser authentication routes.
-- Do not treat X-Forwarded-For as authentication or as a trusted identity claim.
-- Do not expose authentication credentials in URLs, access logs, or request-body logs.
-- Do not set a cookie Domain attribute on the shared platform domain. Use a host-only __Host- cookie.
+- canonical `PUBLIC_BASE_URL` beginning with `https://`;
+- exact Host validation;
+- `X-Forwarded-Proto: https`;
+- matching Origin for browser POST requests;
+- cookie scope limited to a host-only `__Host-` cookie;
+- no login secrets in URL query strings, request paths or logs.
 
-The platform's primary node address may also be reachable directly without Edge TLS. The application must not assume that every connection to its port is encrypted. The browser flow must use the canonical HTTPS domain and reject non-HTTPS access.
+Do not expose the direct node address as the authentication URL; it is not protected by Edge TLS.
 
-## Planned environment
+## Environment
 
-| Variable | Purpose |
-| --- | --- |
-| BOT_TOKEN | Telegram Bot API token. |
-| OWNER_TELEGRAM_ID | Only user authorized in version 1. |
-| API_ID | Telegram MTProto application ID. |
-| API_HASH | Telegram MTProto application hash. |
-| SESSION_ENCRYPTION_KEY | Base64-encoded random 32-byte AES key. |
-| SESSION_ENCRYPTION_KEY_ID | Non-secret key identifier stored with ciphertext. |
-| PUBLIC_BASE_URL | Canonical public HTTPS base URL. |
-| DATABASE_PATH | Default: data/timepulse.sqlite3. |
-| AUTH_LINK_TTL | Link lifetime in seconds; default: 300. |
-| AUTH_MAX_ATTEMPTS | Authentication attempt limit; default: 5. |
-| LOG_LEVEL | Logging verbosity; default: INFO. |
-| SERVER_PORT | Assigned by Bot-Hosting; read at runtime. |
+Set the values listed in [README.md](../README.md#environment-variables) or [README-fa.md](../README-fa.md#متغیرهای-محیطی). `SERVER_PORT` is provided by the platform. The deployment must have:
 
-Set secrets in the hosting Environment/Secrets panel, not in Git or uploaded files. The encryption key must be retained separately and securely; losing it makes stored sessions unreadable.
+- bot token;
+- owner Telegram numeric ID;
+- Telegram API ID and API Hash;
+- 32-byte Base64 session encryption key and key ID;
+- canonical HTTPS public base URL;
+- persistent local storage for the SQLite database.
 
-Generate a key locally with a cryptographically secure random source. For example:
+## Persistence and recovery
 
-~~~sh
-python -c "import base64,secrets; print(base64.b64encode(secrets.token_bytes(32)).decode())"
-~~~
+Keep `data/timepulse.sqlite3` on the deployment's persistent filesystem. SQLite may also create `-wal` and `-shm` files while it is active.
 
-Do not regenerate the key on each restart. A stable key is required to decrypt existing sessions.
+Create consistent backups with SQLite's online backup API or during a controlled shutdown/checkpoint. Do not copy only the main database file while the app is writing. The database and backups are sensitive because they contain encrypted MTProto session material.
 
-## Persistent files
+Keep `SESSION_ENCRYPTION_KEY` outside the repository and separately from database backups. Losing the key makes all stored sessions unrecoverable. Keep a protected recovery copy of the key; do not store it beside the database on the same backup volume.
 
-Store the database under the platform's persistent deployment files, for example data/timepulse.sqlite3. Keep the directory out of Git.
+## Limits and operating notes
 
-SQLite in WAL mode may create -wal and -shm companion files. Do not delete them while the database is active. For routine backups, use SQLite's online backup API or stop/checkpoint the database and copy a consistent snapshot.
-
-Platform restore points include deployment files, including SQLite files, but may capture a database during a write. If restoring a raw SQLite backup, restore the matching database and WAL/SHM files together. Keep a separate, tested SQLite-consistent export for critical data. Environment variables are configured in the hosting dashboard, not in the file backup.
-
-Backups contain encrypted account credentials. Encrypt exports, restrict access, and never store the encryption key beside the database.
-
-## Startup and recovery
-
-On every process start:
-
-1. Validate configuration.
-2. Open SQLite and apply migrations.
-3. Validate the configured owner record.
-4. Invalidate pending authentication challenges from the previous process; pending Telethon login state is memory-only.
-5. Restore each active account session from encrypted storage.
-6. Verify Telethon authorization and account identity.
-7. Start aiohttp on 0.0.0.0:$SERVER_PORT.
-8. Start bot long polling.
-9. Resume enabled services only for accounts that passed identity validation.
-
-If session decryption or identity verification fails, mark the account as requiring re-authentication and keep its services stopped.
-
-## Graceful shutdown
-
-On termination, stop accepting new authentication requests, stop scheduling service work, await active tasks, persist updated session material through the encrypted storage layer, disconnect Telethon clients, stop aiogram polling, close aiohttp, and close database connections.
-
-Do not delete the database or encryption key as part of ordinary shutdown.
-
-## Deployment verification checklist
-
-A deployment is not considered operational until the following are verified on the real host:
-
-1. The process reads SERVER_PORT and listens on 0.0.0.0.
-2. The canonical domain opens the temporary auth page over HTTPS.
-3. The browser flow rejects unexpected hosts and non-HTTPS access.
-4. The bot responds to the configured owner and refuses another Telegram user.
-5. A real login completes without sending credentials through Telegram chat.
-6. The stored session is encrypted and no plaintext session file is created.
-7. The first service performs the intended profile update and respects FloodWait.
-8. A restart restores the account and service state without an unintended re-login.
-9. A SQLite-consistent backup can be restored and the session can be decrypted with the separately held key.
-
-Record what was actually tested. Do not claim a live login or hosting check based only on local unit tests.
+- Use one application process and one SQLite file.
+- Do not scale this deployment horizontally while it uses SQLite.
+- Monitor memory and Telethon connection stability on the selected plan.
+- Confirm that outbound MTProto connections are permitted by the selected hosting plan and platform rules.
+- If a free plan has periodic renewal requirements, follow the current billing panel instructions.

@@ -1,66 +1,76 @@
-# TimePulse on Bot-Hosting
+# ⏰ TimePulse on Bot-Hosting
 
-> **Not deployable yet.** The Python application has not been implemented. This file describes the intended hosting contract for the selected Python Telegram bot template.
+TimePulse is packaged for the Bot-Hosting Python Application runtime. Use the public repository source so the deployment can pull updates from `main`.
 
-Template: https://bot-hosting.net/dash/templates/view/telegram-bot-starter-python
+**Direct deployment link:**
 
-## Application shape
+`https://bot-hosting.net/deploy?source=github&repo=MHDLabs/TimePulse&branch=main&name=TimePulse`
 
-TimePulse will run as one Python process with one coordinated asyncio event loop:
+## Deployment choices
 
-- aiogram bot using long polling;
-- Telethon account manager;
-- temporary aiohttp login page;
-- service scheduler;
-- SQLite/aiosqlite repositories.
+- Type: Application
+- Source: GitHub
+- Repository: `MHDLabs/TimePulse`
+- Branch: `main`
+- Python: 3.14 (or supported 3.11+)
+- Entry file: `main.py`
+- Dependencies: `requirements.txt`
+- Auto-pull at restart: enabled
 
-Long polling is outbound and does not require an inbound Telegram webhook. The only public HTTP feature is the temporary browser login flow. There is no permanent web dashboard.
+## Environment secrets
 
-## Network requirements
+Set these in the deployment's Environment panel. Mark credential values as Secret.
 
-- Read the primary port from SERVER_PORT.
-- Bind aiohttp to 0.0.0.0.
-- Use the platform's primary port only; the bot uses outbound long polling.
-- Activate a platform HTTPS domain before testing browser authentication.
-- The Edge terminates public HTTPS and forwards plain HTTP to the container.
-- Do not enable a separate TLS listener on the primary port.
-- Set a fixed canonical PUBLIC_BASE_URL and never generate links from the incoming Host header.
-
-The direct node address is not protected by Edge TLS. The browser authentication flow must reject non-HTTPS access and unexpected hosts.
-
-## Environment variables
-
-Configure these in the hosting Environment/Secrets panel:
-
-~~~env
+```env
 BOT_TOKEN=
 OWNER_TELEGRAM_ID=
 API_ID=
 API_HASH=
 SESSION_ENCRYPTION_KEY=
-SESSION_ENCRYPTION_KEY_ID=
+SESSION_ENCRYPTION_KEY_ID=primary-2026-12
 PUBLIC_BASE_URL=https://your-deployment-domain
 DATABASE_PATH=data/timepulse.sqlite3
 AUTH_LINK_TTL=300
 AUTH_MAX_ATTEMPTS=5
 LOG_LEVEL=INFO
-~~~
+```
 
-SERVER_PORT is supplied by the platform and must not be added as a hard-coded value. Confirm the template's Python runtime and startup/install command when implementation begins.
+The platform supplies `SERVER_PORT`; do not set a hard-coded port. For local testing, `.env.example` shows a development default.
 
-## Persistent data
+Generate the encryption key with:
 
-Keep SQLite under the persistent deployment files, for example data/timepulse.sqlite3. WAL/SHM companion files may be created while the database is active.
+```bash
+python -c "import base64,secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"
+```
 
-Use SQLite's online backup API or a controlled checkpoint/shutdown to export a consistent backup. Do not copy only the main database file during active writes. Platform restore points are an additional recovery option, not the only backup.
+## Network
 
-The database contains encrypted MTProto session material. Treat the database and its backups as sensitive. Keep SESSION_ENCRYPTION_KEY outside the repository and separate from all database backups. Losing the key makes stored sessions unrecoverable.
+The process binds aiohttp to `0.0.0.0:$SERVER_PORT`. Telegram bot updates use outbound long polling. The only public HTTP application feature is the temporary `/auth` flow.
 
-## First-release limits
+Activate the deployment's public HTTPS domain, then set `PUBLIC_BASE_URL` to its exact HTTPS origin. The platform Edge terminates TLS and forwards HTTP to the application. The application requires the expected Host, `X-Forwarded-Proto: https` and same-origin Origin header for browser authentication. Do not share or use the direct node address for login.
 
-- Only OWNER_TELEGRAM_ID can use the bot.
-- The database schema is multi-user-ready, but public registration and multi-user access are disabled.
-- One connected Telegram account is supported.
-- Pending login challenges do not survive a process restart; the owner starts authentication again.
+## Persistent files
 
-See [docs/HOSTING.md](docs/HOSTING.md), [docs/DATABASE.md](docs/DATABASE.md), and [SECURITY.md](SECURITY.md).
+Keep `data/timepulse.sqlite3` and its SQLite WAL files on persistent storage. The database contains encrypted MTProto session material. Backups remain sensitive. Keep `SESSION_ENCRYPTION_KEY` outside the repository and separate from every database backup.
+
+Create a consistent backup with:
+
+```bash
+python tools/backup_database.py --database data/timepulse.sqlite3 --destination backups --keep 7
+```
+
+## First start
+
+1. Confirm all required environment values are present.
+2. Start the deployment and inspect Console output.
+3. Open the bot and send `/start` from the configured owner account.
+4. Share your own contact using the bot's contact button.
+5. Complete the login code and, if requested, 2FA only in the public HTTPS browser page.
+6. Return to the bot and enable the Last Name service.
+7. Restart the deployment and verify that the encrypted session is restored and the service resumes.
+
+The service is initially disabled. Version 1 supports one owner and one connected Telegram account. Public multi-user registration is not enabled.
+
+## Operational limits
+
+Use one application process per SQLite file. Do not run multiple replicas against the same SQLite database. Verify the selected plan's persistent storage, memory limits, outbound MTProto allowance, public domain and free-plan renewal requirements before relying on the deployment.

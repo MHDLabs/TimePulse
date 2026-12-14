@@ -1,148 +1,80 @@
 # Architecture
 
-> This document defines the planned architecture. No Python application code has been implemented yet.
+## Runtime contract
 
-## Product constraints
+TimePulse is one Python process with one asyncio event loop. The process owns the bot, the temporary HTTP authentication endpoint, Telethon clients, the scheduler and one local SQLite database connection.
 
-- The Telegram bot is the only permanent management interface.
-- The browser is used only for temporary account authentication.
-- One Python process and one asyncio event loop coordinate the application.
-- The first release has one configured owner and one connected account.
-- The database schema is multi-user-ready, but multi-user access is disabled in version 1.
-- The application must remain modular and small enough for modest Bot-Hosting resources.
+```text
+Telegram Bot API
+      ^
+      | outbound long polling
+    aiogram
+      |
+Application services / access policy
+      |------------------------------|
+      |                              |
+   Scheduler                    Authentication
+      |                              |
+ Last Name service             aiohttp temporary UI
+      |                              |
+   Telethon <------------------------|
+      |
+Telegram MTProto
 
-## Runtime overview
+Repositories / aiosqlite / SQLite
+```
 
-~~~text
-                    Telegram Bot API
-                           ▲
-                           │ Long Polling
-                           │
-                    ┌──────┴──────┐
-                    │ aiogram Bot │
-                    └──────┬──────┘
-                           │ application services
- ┌─────────────────────────▼──────────────────────────┐
- │                  TimePulse Core                    │
- │ configuration · access control · lifecycle         │
- │ service registry · scheduler · account manager      │
- └───────────────┬──────────────────┬─────────────────┘
-                 │                  │
-        ┌────────▼────────┐  ┌──────▼────────────┐
-        │ Telethon        │  │ aiohttp           │
-        │ MTProto clients │  │ temporary auth UI │
-        └────────┬────────┘  └──────┬────────────┘
-                 │                  │
-                 └────────┬─────────┘
-                          │
-                 ┌────────▼─────────┐
-                 │ Storage boundary │
-                 │ repositories     │
-                 │ SQLite/aiosqlite │
-                 └──────────────────┘
-~~~
+The bot is the only permanent management interface. The browser page is available only for the short-lived authentication flow; it is not a dashboard.
 
-The bot uses outbound long polling, so it does not need an inbound webhook route. The only public HTTP route is the short-lived authentication flow, served on the platform's primary port.
+## Modules
 
-## Component responsibilities
+| Module | Responsibility |
+|---|---|
+| `config.py` | Load and validate environment configuration once. |
+| `app.py` | Compose components, start services and shut them down in order. |
+| `bot.py` | aiogram handlers, owner authorization and Telegram UI. |
+| `auth_service.py` | In-memory login state, one-time tokens, code/2FA processing and account identity checks. |
+| `web_auth.py` | aiohttp routes, HTTPS/Host/Origin checks, browser page and secure cookie. |
+| `telegram_client.py` | Restore, own and close persistent Telethon clients. |
+| `security.py` | AES-256-GCM session envelope and token hashing. |
+| `database.py` | SQLite connection, migrations, transactions and owner-scoped persistence operations. |
+| `last_name_service.py` | One operation: set the connected account's last name to Tehran time. |
+| `scheduler.py` | Coordinate due service work without creating a loop per service. |
+| `time_utils.py` | Time-zone-aware formatting and minute-boundary calculations. |
 
-| Component | Responsibility |
-| --- | --- |
-| app / lifecycle | Assemble dependencies, start and stop resources in order, handle signals. |
-| Configuration | Parse and validate environment settings once at startup. |
-| Bot | Telegram handlers, keyboards, owner checks, and user-facing status. |
-| Access control | Resolve the Telegram actor to an active TimePulse user and enforce version 1 owner-only policy. |
-| Authentication | Challenge lifecycle, temporary login state, browser endpoints, and identity verification. |
-| Account manager | Create, restore, validate, reconnect, and close Telethon clients by internal account ID. |
-| Session storage | Encrypt/decrypt StringSession material before database persistence. |
-| Database | Migrations, transactions, and owner-scoped repositories. |
-| Service registry | Register available service implementations by stable service key. |
-| Scheduler | Coordinate service runs, avoid overlap, and recover enabled services after restart. |
-| Service implementations | Perform one account utility without depending on bot or HTTP internals. |
-| Logging | Structured operational events with mandatory secret redaction. |
+## Dependency rules
 
-## Dependency direction
+- Bot handlers call application/database methods; they do not issue SQL directly or construct Telethon clients.
+- HTTP handlers call `AuthenticationService`; they do not query the database directly.
+- The authentication service owns temporary login clients until the account is verified and promoted to active. Once Telegram accepts sign-in, a recovery StringSession is encrypted and stored only under `revocation_pending` so a restart can safely revoke an unfinished login.
+- `TelegramClientManager` owns long-lived Telethon client lifetimes. Fully verified account clients live in the active pool; sessions awaiting remote logout live in a separate revocation-only pool and are never returned to service code. Per-account operation locks serialize profile updates, logout and revocation retries.
+- Service implementations receive a narrow client manager interface and never depend on aiogram or aiohttp.
+- SQL and SQLite details stay inside `database.py`.
+- Service implementations are registered in Python code. Database rows contain settings and state, never executable plugin code.
 
-Keep dependencies pointing inward:
+## Startup sequence
 
-- Bot handlers call application services; they do not issue SQL or create Telethon clients directly.
-- HTTP handlers call authentication services; they do not access the database directly.
-- Service implementations receive a narrow account-operation interface and validated configuration.
-- Repositories know about SQLite but not aiogram, Telethon, or HTTP requests.
-- The account manager owns Telethon client lifetimes.
-- The service registry is code-defined. The database stores user-specific service instances and settings, not executable plugin code.
+1. Validate all required environment values. Startup fails closed on missing or malformed secrets.
+2. Open the persistent SQLite file, enable foreign keys/WAL and apply pending migrations.
+3. Cancel unfinished browser challenges and remove unauthenticated pending-account rows. Authenticated-but-unverified sessions remain encrypted with `revocation_pending` status.
+4. Bootstrap the configured owner. If the database belongs to another owner, stop rather than silently replacing ownership.
+5. Restore active Telethon sessions after authenticated decryption and verify each session's Telegram user ID. A transient network failure is not treated as proof that a session was revoked; the manager can retry restoration lazily.
+6. Complete pending remote-revocation attempts, including temporary authenticated sessions left by a process restart, where possible. Such sessions are never promoted to active automatically.
+7. Start aiohttp on `0.0.0.0:$SERVER_PORT`.
+8. Start the scheduler and aiogram long polling.
 
-This boundary makes unit testing possible without a real Telegram account.
+## Shutdown sequence
 
-## Multi-user data model and version 1 policy
+Stop the scheduler, stop the HTTP listener, clean up in-memory authentication flows (persisting and revoking any possibly authorized temporary session), disconnect active and revocation-only Telethon clients without treating a disconnect as logout, close the bot HTTP session, checkpoint SQLite WAL and close the database. Normal process shutdown must not revoke an already verified active Telegram session.
 
-The database models users, telegram_accounts, service_instances, auth_challenges, and schema_migrations. Account-owned rows carry explicit ownership references. See [DATABASE.md](DATABASE.md).
+## Version 1 access policy
 
-Version 1 bootstraps the single user identified by OWNER_TELEGRAM_ID and rejects every other Telegram actor. It allows one connected account and one active login flow. Do not implement registration or invites during the first release.
+The database model has explicit `users`, `telegram_accounts`, and `service_instances` ownership. The application still authorizes only `OWNER_TELEGRAM_ID`, and it supports one active connected account. There is no public registration or way to promote an arbitrary user.
 
-Future multi-user support will require onboarding, role and quota policy, ownership-safe account linking, rate limits, and cross-user isolation tests. A multi-user schema alone does not grant access.
+## Scheduler behavior
 
-## Account manager
+The scheduler runs due work at startup and then wakes at minute boundaries or when the bot enables/disables a service. A successful Last Name run schedules the next minute. `FloodWait` schedules a cooldown for that service; it does not block bot polling or other application components. An unavailable account pauses the service and requires account re-authentication.
 
-The manager is keyed by the internal telegram_accounts.id, not by a global singleton. Version 1 has one active client; the interface should not prevent a future manager from supervising multiple accounts.
+## Persistence and scaling boundary
 
-For an active account, the manager:
-
-1. loads the encrypted StringSession envelope;
-2. decrypts it using the configured key and account-bound associated data;
-3. creates a Telethon client in memory;
-4. connects and verifies that the client is authorized;
-5. checks get_me().id against the stored Telegram account ID;
-6. exposes a narrow operation interface to services.
-
-A missing, invalid, or mismatched session marks the account as needing re-authentication and prevents its services from starting. Never silently create a fresh unauthenticated client and treat it as connected.
-
-Pending login clients are temporary and separate from restored active-account clients.
-
-## Service registry and scheduler
-
-Each service implementation has a stable key and a small contract for validation, start, stop, status, and execution. The initial service key is last_name_clock.
-
-The registry is static Python code. Per-account enablement and validated configuration are stored as service instances in SQLite.
-
-The scheduler is one application-owned supervisor, not an independent infinite loop in every handler. It must restore enabled service instances after account validation, prevent concurrent runs for the same service instance, isolate failures, persist last-run and next-run state, respect Telegram FloodWait values without retrying early, and cancel tasks cleanly during shutdown.
-
-Version 1 is a single process, so in-memory task ownership is sufficient. Multi-process deployment would require a distributed lease/queue design and is out of scope.
-
-## First service: Last Name clock
-
-The service computes the desired value using ZoneInfo("Asia/Tehran"), formats it as HH:MM with ASCII digits, reads the current profile value, and sends an edit only when the value differs.
-
-A one-minute cadence is the initial target and must be validated against Telegram's real account limits. FloodWait is authoritative: pause the affected operation for the server-provided duration. Do not let one account's wait block bot polling or unrelated application tasks.
-
-## Application lifecycle
-
-### Startup
-
-1. Load and validate configuration.
-2. Create the database connection and apply migrations.
-3. Bootstrap/validate the one configured owner.
-4. Load account metadata and decrypt/validate the stored session, if present.
-5. Start the aiohttp listener on 0.0.0.0:$SERVER_PORT.
-6. Start the bot's long-polling task.
-7. Start services only for accounts whose sessions have been verified.
-8. Mark the application ready only after required resources are healthy.
-
-A missing mandatory secret, incompatible database, failed migration, or ambiguous owner state must stop startup.
-
-### Shutdown
-
-1. Stop accepting new authentication flows.
-2. Stop scheduling new service runs and cancel/await active tasks safely.
-3. Persist any updated StringSession state through the encrypted storage boundary.
-4. Disconnect temporary and active Telethon clients.
-5. Stop bot polling and close the Bot API session.
-6. Close aiohttp and database resources.
-
-Use bounded shutdown timeouts, but never log session strings or pending login credentials.
-
-## Hosting boundary
-
-Bot-Hosting's Edge terminates public HTTPS and forwards HTTP to the primary port. The application reads SERVER_PORT, binds to 0.0.0.0, validates the configured public host and expected forwarded HTTPS context, and builds links only from PUBLIC_BASE_URL. Forwarded client IPs are for rate-limiting hints and diagnostics only, never authentication.
-
-See [HOSTING.md](HOSTING.md), [AUTHENTICATION.md](AUTHENTICATION.md), [DATABASE.md](DATABASE.md), and [../SECURITY.md](../SECURITY.md).
+SQLite is correct for one process and one persistent local file. Do not mount the same SQLite file into multiple replicas. When multiple application processes/hosts or sustained concurrent writes become necessary, migrate the repository layer to PostgreSQL before scaling horizontally.

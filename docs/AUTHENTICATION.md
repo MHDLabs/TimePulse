@@ -1,88 +1,58 @@
 # Authentication
 
-> This is the intended authentication design. The flow is not implemented yet.
+The authentication flow is implemented by `auth_service.py` and `web_auth.py`. It is designed for a single configured owner in version 1.
 
 ## Security model
 
-TimePulse uses MTProto to access a Telegram account. A Telethon session is an account-level credential, not a limited profile-edit permission. The login code, two-step verification password, and resulting session must be treated as highly sensitive.
+A Telethon session is an account-level credential. It is not a permission limited to profile editing. Login codes, two-step verification passwords, temporary session state and persisted StringSessions are highly sensitive.
 
-Version 1 permits only the configured owner. The owner shares their own Telegram contact, and the connected MTProto account must match that same Telegram user ID. Future users will need an explicit, independently verified account-linking policy.
+The account authenticated through MTProto must have exactly the same Telegram user ID as `OWNER_TELEGRAM_ID`. The owner must share their own Telegram contact using Telegram's contact-sharing button. Missing `contact.user_id` or another person's contact is rejected.
 
-## Authentication state machine
+## Flow
 
-~~~text
-pending
-  ├── link exchanged → pending
-  ├── valid code ─────┬── login complete → completed
-  │                   └── 2FA required → pending
-  ├── expiry ────────────→ expired
-  ├── attempt limit ─────→ failed
-  └── owner cancellation → cancelled
-~~~
+1. The owner runs `/start` and shares their own contact.
+2. The bot verifies the sender ID and the contact's `user_id`; it normalizes the international phone number for the MTProto request.
+3. Telethon connects using an in-memory `StringSession` and requests a login code. Telegram chooses the delivery channel; TimePulse does not promise SMS.
+4. The server creates a cryptographically random token with 256 bits of entropy. Only its SHA-256 hash is stored in SQLite.
+5. The bot sends `PUBLIC_BASE_URL/auth#token=...`. The bearer token is in the URL fragment, not the query string or server request path.
+6. The browser removes the fragment from its visible URL/history and posts the token to the same-origin exchange endpoint.
+7. The server atomically consumes the one-time link and sets a separate `__Host-timepulse` cookie with `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/` and no `Domain` attribute. Only the cookie token's hash is stored.
+8. The owner enters the login code in the browser. The server calls Telethon `sign_in` with the original phone and `phone_code_hash`.
+9. If Telethon raises `SessionPasswordNeededError`, the browser requests the two-step verification password and the server calls the password sign-in method.
+10. Immediately after Telegram accepts sign-in, the StringSession is encrypted with AES-256-GCM and stored on the account row with `revocation_pending` status. It is not usable by services while identity is unverified.
+11. The authenticated account identity is verified against the configured owner ID. An identity mismatch is rejected and the new session is remotely logged out best-effort.
+12. The verified encrypted session is promoted to `active`, and the challenge completion plus service-row creation are committed in one database transaction.
+13. The temporary client becomes the managed account client, the challenge is no longer usable, and the bot confirmation is sent. The link message is deleted best-effort.
 
-The state stored in SQLite contains only challenge metadata and hashes. The temporary Telethon client, phone number, phone_code_hash, login code, and 2FA password remain in process memory only.
+If the process restarts after Telegram accepts sign-in but before the final promotion, the encrypted account row remains `revocation_pending`. Startup restores this temporary session only to revoke it; it never activates it automatically. If remote logout cannot be confirmed, the encrypted recovery material remains available for another revocation attempt. If the encryption or database write fails before this recovery record can be persisted, TimePulse still attempts immediate remote logout and instructs the owner to check Telegram's Devices settings if that cannot be confirmed.
 
-## Intended workflow
+## State and restart behavior
 
-1. The owner starts the bot. The bot checks the sender's numeric Telegram user ID against OWNER_TELEGRAM_ID.
-2. The owner shares their own contact with Telegram's contact-sharing button.
-3. The bot requires the contact's user_id to equal the sender's Telegram user ID. Missing IDs, forwarded contacts, and contacts belonging to another person are rejected.
-4. The bot normalizes the phone number for the login request and creates a pending account/challenge record.
-5. Telethon connects with a temporary in-memory session and calls send_code_request. Do not use an interactive start() flow in a server process.
-6. The bot generates a cryptographically random link token with at least 256 bits of entropy. Only its SHA-256 hash is stored.
-7. The link carries the bearer token in the URL fragment, not in the query string. The fragment is exchanged by a same-origin POST request and then removed from the browser address/history.
-8. On successful exchange, the server issues a random browser-session token in a __Host- cookie with Secure, HttpOnly, SameSite=Strict, and Path=/; no Domain attribute is set. Only the hash of this token is stored.
-9. The owner enters the Telegram login code in the browser page. The server calls Telethon sign_in with the original phone and phone_code_hash.
-10. If Telegram requires two-step verification, the page asks for the password and the server calls the appropriate password flow. Never ask for either secret in Telegram chat.
-11. The authenticated identity is checked using Telethon's account identity. In version 1, it must equal OWNER_TELEGRAM_ID and the contact identity validated in step 3.
-12. The StringSession is encrypted and saved with the account metadata in one database transaction. Only after the transaction succeeds is the challenge marked completed and the temporary state discarded.
-13. The temporary login client is disconnected, the bot's link message is deleted on a best-effort basis, and the management menu becomes available.
+The database stores challenge metadata and token hashes. The following values remain in process memory: phone number, `phone_code_hash`, temporary Telethon client, login code, and 2FA password. After Telegram accepts sign-in, a short-lived recovery copy of the StringSession is encrypted at rest on the pending account row and marked `revocation_pending` until verification completes.
 
-Telegram chooses the code delivery channel. The bot must not promise SMS or any other specific channel; it may display only the delivery information returned by Telegram.
+Pending login flows do not survive a process restart. Startup cancels their challenges and deletes unauthenticated pending-account rows. If an authenticated recovery session exists, the account manager attempts remote logout and clears it only after Telegram confirms revocation (or reports the session as no longer authorized). The user must start a fresh login after cleanup.
 
-## Challenge requirements
+## Limits
 
-- One active challenge per user in version 1.
-- Random, single-use link token; store only its hash.
-- Short expiry; default AUTH_LINK_TTL=300 seconds.
-- Browser token is separate from the original link token and is also stored only as a hash.
-- Bind every challenge to the internal user and pending account IDs.
-- Enforce per-user and per-challenge limits for link creation, code submission, and password submission.
-- Consume the link token atomically so concurrent requests cannot redeem it twice.
-- Expire, cancel, or fail challenges after timeout, attempt exhaustion, owner cancellation, or authentication error.
-- Check Origin for state-changing browser requests and accept only the configured public host.
-- Never trust Host, X-Forwarded-Host, or X-Forwarded-For to construct a public link or identify the owner.
-- Return generic browser errors that do not reveal whether a phone number or account exists.
+- One active challenge per user.
+- Link TTL defaults to 300 seconds.
+- Code/password failures share a bounded attempt counter; the default maximum is five.
+- Browser session is independent from the original link token.
+- Link redemption is atomic and single-use.
+- HTTP body size is capped.
+- Browser POSTs require the canonical Origin, expected Host and forwarded HTTPS context.
+- Unexpected hosts and direct non-HTTPS access are rejected.
 
-## Browser requirements
+## Browser and reverse-proxy requirements
 
-The page is temporary and contains no permanent dashboard, third-party scripts, analytics, external fonts, or remote assets.
+The browser page uses same-origin JSON POSTs. The token fragment is cleared before any exchange request, and the browser session is carried only in a Secure, HttpOnly cookie. The page can recover its current code/2FA/finalization step after a refresh by querying the short-lived browser session; login secrets are never stored in browser storage. The application does not derive links from request Host headers.
 
-Responses must include restrictive headers, including a strict Content Security Policy, Referrer-Policy: no-referrer, Cache-Control: no-store, and appropriate anti-framing/content-type protections. Credential submission must use HTTPS and POST bodies, never query parameters.
+Bot-Hosting Edge terminates public HTTPS and forwards the request to the application. The application requires `X-Forwarded-Proto: https` on the browser flow and validates the Host against `PUBLIC_BASE_URL`. Do not expose the direct node port as a substitute for the public HTTPS domain.
 
-The application runs behind Bot-Hosting's HTTPS Edge. It must reject unexpected hosts and requests that do not arrive with the expected forwarded HTTPS context. This header check is a transport guard, not user authentication: challenge possession and Telegram identity verification remain mandatory. Never log request bodies.
+## Errors and cleanup
 
-## Process restart and cleanup
+The bot never asks for login codes or 2FA passwords in chat. User-facing errors are generic and do not include raw Telethon exception text. Temporary clients are disconnected on failure/expiry. If a temporary client has completed Telegram sign-in, TimePulse first attempts to persist an encrypted recovery session in `revocation_pending` state. It is promoted to `active` only after identity verification and an atomic database commit. A normal application shutdown disconnects stored authenticated clients without logging them out. Transient connection failures do not by themselves mark a stored account as revoked; the account manager retries connection before declaring re-authentication necessary.
 
-Pending login state is intentionally not resumable across process restarts. On startup, all non-terminal challenges from a previous process must be invalidated, pending account placeholders cleaned up or marked for retry, and temporary clients recreated only after the owner starts a new flow.
+## Logout
 
-This avoids persisting phone_code_hash, login codes, passwords, or partially authorized Telethon sessions. A restart during login means the owner starts again from the bot.
-
-Expired and abandoned challenges are cleaned up periodically. Cleanup must not delete an active account's encrypted session.
-
-## Failure behavior
-
-- Invalid code: increment attempts; keep the challenge only while within its limits.
-- 2FA required: transition to the password step without storing the password.
-- Wrong 2FA password or too many failures: invalidate the challenge and disconnect the temporary client.
-- Identity mismatch: do not persist the session; discard temporary state and reject the account.
-- Encryption or database failure: do not report success; keep services disabled and clean up the temporary client.
-- Unexpected state, expired token, or ownership mismatch: fail closed.
-
-## Revocation
-
-The bot must distinguish pausing services from revoking the MTProto session.
-
-Revocation first stops new service work, then attempts Telegram logout while the client is available. If logout succeeds, delete the encrypted session and mark the account revoked. If Telegram cannot be reached, mark revocation as pending, keep the account disabled, and instruct the owner to terminate the session from Telegram's active sessions/devices. Do not claim that deleting the local ciphertext alone revokes the Telegram authorization.
-
-See [DATABASE.md](DATABASE.md) and [../SECURITY.md](../SECURITY.md).
+Disconnect is considered successful only after Telethon confirms remote logout. If Telegram cannot confirm the revocation, the account enters `revocation_pending`, its service is paused, and the encrypted session remains available for a later retry. A process restart retries the remote revocation. If remote logout cannot be completed, the owner must revoke the session from Telegram's Devices screen before deleting recovery material.

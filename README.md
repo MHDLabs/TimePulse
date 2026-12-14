@@ -1,93 +1,151 @@
-# TimePulse
+# ⏰ TimePulse
 
-> TimePulse is a Python-based Telegram account utility platform. It starts with automated Tehran-time profile updates and is designed to grow into a multi-user platform managed through one Telegram bot.
+**TimePulse is a Python-based Telegram account utility platform.** Its first release connects one owner-controlled Telegram account and can automatically set the account's last name to the current time in `Asia/Tehran`.
 
-[Persian README](README-fa.md) · [Roadmap](ROADMAP.md) · [Architecture](docs/ARCHITECTURE.md) · [Database](docs/DATABASE.md) · [Authentication](docs/AUTHENTICATION.md) · [Hosting](docs/HOSTING.md) · [Security](SECURITY.md)
+The Telegram bot is the permanent control interface. A small, short-lived HTTPS page is used only to complete Telegram sign-in. The database is designed with explicit user/account ownership from the first migration, while public multi-user access remains disabled in version 1.
 
-## Status
+> **Version 1 status:** Python implementation is included. A live Telegram login and Bot-Hosting deployment still require the deployment secrets and a real account-level integration test.
 
-**Documentation and architecture phase.** The legacy JavaScript/Cloudflare Worker implementation has been removed from the working tree; its Git history is preserved. The Python application has not been implemented yet and cannot currently be run or deployed.
+## ✨ What is implemented
 
-The current design prepares the data model for multiple users from the beginning. The first release is intentionally restricted to one configured owner. Multi-user registration, invitations, additional roles, and per-user quotas are future work.
+- Telegram bot using aiogram 3 and outbound long polling.
+- Telethon account authentication, including Telegram login codes and optional two-step verification.
+- A short-lived, single-use browser link. The bearer token is placed in the URL fragment and exchanged for a host-only secure cookie; the page can resume its current step after refresh.
+- AES-256-GCM encryption for persisted Telethon StringSessions.
+- SQLite/aiosqlite storage, schema migrations, explicit tenant ownership and owner bootstrap.
+- A cooperative scheduler and a Tehran-time Last Name service.
+- Bot-Hosting-compatible HTTP listener using `SERVER_PORT` and `0.0.0.0`.
+- Unit and database tests for core invariants.
 
-## Product direction
+## 🧱 Version 1 limits
 
-TimePulse uses a Telegram bot as its only permanent management interface. A small HTTPS page is exposed temporarily for Telegram account login. There is no permanent website or web dashboard.
+- Only `OWNER_TELEGRAM_ID` can use the bot.
+- One connected Telegram account is supported.
+- The Last Name service is initially disabled and must be enabled from the bot.
+- Public registration, invitations, user roles beyond the owner, quotas and multi-user access are not enabled.
+- Phone/code/2FA login state is memory-only and invalidated after restart. If Telegram has already accepted sign-in, an encrypted recovery session stays `revocation_pending` and startup attempts to revoke it; it is never activated without identity verification.
+- The app must run as one process against one local persistent SQLite file. Do not run multiple replicas against the same SQLite database.
 
-The first release focuses on one service: synchronize the connected Telegram account's Last Name with the current time in Tehran. Future account utilities can reuse the same authentication, account manager, service registry, scheduler, and database boundaries.
+## 🛠 Requirements
 
-## Planned architecture
+- Python 3.11 or newer.
+- A Telegram bot token from [@BotFather](https://t.me/BotFather).
+- Telegram API ID and API Hash from [my.telegram.org/apps](https://my.telegram.org/apps).
+- A persistent writable data directory.
+- For browser sign-in in production, a public HTTPS domain routed through Bot-Hosting Edge.
 
-One Python process and one coordinated asyncio event loop will run:
+## 🚀 Run locally
 
-- **aiogram** for the Telegram bot and long polling.
-- **Telethon** for MTProto account authentication and account operations.
-- **aiohttp** for the temporary browser-based authentication endpoint.
-- **SQLite + aiosqlite** for persistent application data.
-- **cryptography** for authenticated encryption of MTProto session material.
-- **pytest** for unit and integration tests.
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+```
 
-The bot, HTTP server, scheduler, and account manager are separate modules, not separate processes. The hosting platform's primary port is used only by the temporary HTTP authentication endpoint; Telegram bot updates use outbound long polling.
+Generate a 32-byte session encryption key:
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for component boundaries and startup/shutdown behavior.
+```bash
+python -c "import base64,secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"
+```
 
-## Authentication overview
+Fill the required values in `.env`:
 
-1. The bot authenticates the Telegram user by numeric Telegram user ID. In the first release, only OWNER_TELEGRAM_ID is allowed.
-2. The owner shares their own contact. The bot rejects a contact that does not identify the sender.
-3. Telethon requests a login code. Telegram chooses the delivery method; the code is not necessarily sent by SMS.
-4. The bot sends a random, single-use, short-lived HTTPS link. The login code and, when requested by Telegram, the two-step verification password are entered only in the temporary browser page, never in the bot chat.
-5. The authenticated MTProto identity is checked before the session is accepted.
-6. The session is encrypted before it is stored in SQLite.
+```env
+BOT_TOKEN=
+OWNER_TELEGRAM_ID=
+API_ID=
+API_HASH=
+SESSION_ENCRYPTION_KEY=
+SESSION_ENCRYPTION_KEY_ID=primary-2026-12
+PUBLIC_BASE_URL=https://your-public-https-domain
+DATABASE_PATH=data/timepulse.sqlite3
+SERVER_PORT=8000
+```
 
-The detailed state machine and security rules are in [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) and [SECURITY.md](SECURITY.md).
+Then run:
 
-## First service: Tehran-time Last Name
+```bash
+python main.py
+```
 
-The first service will keep the connected account's Telegram **Last Name** synchronized with the current time in the Asia/Tehran time zone, using a 24-hour clock and standard ASCII digits.
+Load the local environment file into your shell before running the app:
 
-The service must avoid unnecessary profile updates, prevent overlapping runs, respect Telegram FloodWait durations, and expose its status and controls inside the bot. A one-minute schedule is a target to validate against real Telegram behavior, not a promise that Telegram will accept unlimited updates.
+```bash
+set -a
+. ./.env
+set +a
+python main.py
+```
 
-## Multi-user-ready data model
+The browser authentication endpoints intentionally reject plain HTTP and unexpected Host/Origin headers. For a local end-to-end login test, use a trusted HTTPS tunnel or a local reverse proxy that provides the same `Host` and `X-Forwarded-Proto: https` contract as the production Edge. Do not weaken the production checks to make local HTTP work.
 
-The initial database is SQLite, but its schema is tenant-aware from the first migration:
+## ☁️ Deploy from the public GitHub repository
 
-- Every application user has an internal ID and a unique Telegram user ID.
-- Every connected Telegram account belongs to an application user.
-- Every service instance belongs to a specific account and owner.
-- Authentication challenges are bound to one user and one account.
-- Repository operations require an explicit owner scope; cross-user access must fail closed.
+The one-click Bot-Hosting deployment link is:
 
-The first release creates and authorizes only the configured owner. Future multi-user access will require a deliberate onboarding and authorization feature; having a multi-user schema does not automatically enable public registration.
+**[Deploy MHDLabs/TimePulse on Bot-Hosting](https://bot-hosting.net/deploy?source=github&repo=MHDLabs/TimePulse&branch=main&name=TimePulse)**
 
-See [docs/DATABASE.md](docs/DATABASE.md).
+> This link will deploy the Python implementation only after these source files have been pushed to the public `main` branch. Until then, the public repository may still contain documentation only. Follow `docs/DEPLOYMENT_CHECKLIST.md` before creating the deployment.
 
-## Planned hosting
+In the deployment wizard:
 
-The selected target is the [Bot-Hosting Python Telegram bot template](https://bot-hosting.net/dash/templates/view/telegram-bot-starter-python).
+1. Select **Application** and **GitHub** as the source.
+2. Use `MHDLabs/TimePulse`, branch `main`, and enable automatic pull on restart.
+3. Select Python 3.14 (or another supported Python version 3.11+).
+4. Keep `main.py` as the entry file. The repository includes `requirements.txt` for dependency installation.
+5. Add the environment variables listed below as secrets where appropriate.
+6. Activate the public HTTPS domain, then set `PUBLIC_BASE_URL` to that exact base URL.
+7. Ensure the deployment has persistent storage for the `data/` directory.
+8. Start the app and inspect the console health/startup logs.
 
-The application will read SERVER_PORT from the platform and bind the HTTP server to 0.0.0.0. The platform Edge terminates public HTTPS and forwards HTTP to the deployment's primary port. The application must validate the expected host and forwarded HTTPS context, use a fixed PUBLIC_BASE_URL when generating links, and never treat forwarded IP headers as authentication.
+The application listens on `0.0.0.0:$SERVER_PORT`. Bot-Hosting supplies `SERVER_PORT`; do not hard-code a port. Public TLS terminates at the platform Edge, which forwards HTTP to the application. The bot uses outbound long polling and does not need a separate inbound webhook port.
 
-SQLite and its WAL files must remain on persistent storage. Platform restore points are useful, but a separate SQLite-consistent export is required for critical data. See [docs/HOSTING.md](docs/HOSTING.md) and [BH_README.md](BH_README.md).
+## 🔐 Environment variables
 
-## Planned configuration
+| Variable | Required | Description |
+|---|---:|---|
+| `BOT_TOKEN` | Yes | Telegram Bot API token. |
+| `OWNER_TELEGRAM_ID` | Yes | Numeric Telegram user ID allowed to operate version 1. |
+| `API_ID` | Yes | Numeric Telegram MTProto API ID. |
+| `API_HASH` | Yes | Private Telegram MTProto API Hash. |
+| `SESSION_ENCRYPTION_KEY` | Yes | URL-safe Base64 encoding of exactly 32 random bytes. |
+| `SESSION_ENCRYPTION_KEY_ID` | Yes | Non-secret identifier for the active encryption key. |
+| `PUBLIC_BASE_URL` | Yes | Canonical public HTTPS origin; no path or trailing slash required. |
+| `DATABASE_PATH` | No | Defaults to `data/timepulse.sqlite3`. |
+| `SERVER_PORT` | Platform | Defaults to 8000 locally; Bot-Hosting supplies it automatically. |
+| `AUTH_LINK_TTL` | No | Defaults to 300 seconds; minimum 60. |
+| `AUTH_MAX_ATTEMPTS` | No | Defaults to 5 failed code/password attempts. |
+| `LOG_LEVEL` | No | Defaults to `INFO`. |
 
-The implementation will validate environment variables once at startup. Expected settings include:
+Never commit real secret values. Losing `SESSION_ENCRYPTION_KEY` makes persisted sessions unrecoverable. Keep an encrypted, access-controlled copy of the key separate from database backups.
 
-- BOT_TOKEN
-- OWNER_TELEGRAM_ID
-- API_ID and API_HASH
-- SESSION_ENCRYPTION_KEY and SESSION_ENCRYPTION_KEY_ID
-- PUBLIC_BASE_URL
-- DATABASE_PATH
-- AUTH_LINK_TTL
+## 🧪 Tests
 
-The hosting-provided SERVER_PORT is read at runtime and is not hard-coded. Real secrets must never be committed to Git.
+Install development requirements and run:
 
-## Roadmap
+```bash
+pip install -r requirements-dev.txt
+pytest -q
+```
 
-Work is divided into documentation finalization, Python foundation, bot foundation, authentication, core lifecycle and service registry, the first profile service, and production verification. Multi-user onboarding is a later product phase. See [ROADMAP.md](ROADMAP.md).
+## 🔒 Security notes
 
-## License
+A Telethon session grants account-level access, not just profile-edit permission. TimePulse never asks for login codes or two-step verification passwords in Telegram chat. It does not log phone numbers, codes, passwords or session strings. The database and backups remain sensitive even though session strings are encrypted. SQLite runs with WAL, a finite busy timeout, serialized operations and full synchronous commits; the data directory is created with restrictive permissions where the host permits it.
 
-MIT — see [LICENSE](LICENSE).
+See [SECURITY.md](SECURITY.md), [the authentication design](docs/AUTHENTICATION.md), [the database design](docs/DATABASE.md) and [the hosting guide](docs/HOSTING.md).
+
+## 📚 Documentation
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Database design](docs/DATABASE.md)
+- [Authentication flow](docs/AUTHENTICATION.md)
+- [Development guide](docs/DEVELOPMENT.md)
+- [Hosting guide](docs/HOSTING.md)
+- [Production deployment checklist](docs/DEPLOYMENT_CHECKLIST.md)
+- [Roadmap](ROADMAP.md)
+- [Persian README](README-fa.md)
+
+## 📄 License
+
+MIT © MHDLabs.
