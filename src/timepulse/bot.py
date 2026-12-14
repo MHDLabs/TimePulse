@@ -81,17 +81,24 @@ class TimePulseBot:
         self.dispatcher.include_router(self.router)
         self._register_handlers()
 
-    async def _user_id(self, message_or_query) -> int | None:
-        """Resolve the configured owner only in a private bot conversation."""
+    async def _user_id(self, message_or_query, register: bool = False) -> int | None:
+        """Resolve the sender's own private-chat profile, optionally registering /start."""
         message = getattr(message_or_query, "message", None) or message_or_query
         chat = getattr(message, "chat", None)
         actor = getattr(message_or_query, "from_user", None)
-        if chat is None or chat.type != "private":
+        if chat is None or chat.type != "private" or actor is None:
             return None
-        if actor is None or actor.id != self.settings.owner_telegram_id:
+        try:
+            user = await self.database.get_user_by_telegram_id(actor.id)
+            if user is None and register:
+                user_id = await self.database.get_or_create_user(
+                    actor.id, self.settings.owner_telegram_id
+                )
+                return user_id
+            return int(user["id"]) if user else None
+        except DatabaseError:
+            LOGGER.warning("Rejected inactive or conflicting TimePulse user")
             return None
-        user = await self.database.get_user_by_telegram_id(actor.id)
-        return int(user["id"]) if user else None
 
     async def _render_menu(self, user_id: int) -> tuple[InlineKeyboardMarkup, str]:
         account = await self.database.get_account(user_id)
@@ -120,9 +127,9 @@ class TimePulseBot:
             if message.chat.type != "private":
                 await message.answer("برای حفظ امنیت، TimePulse را فقط در گفت‌وگوی خصوصی ربات استفاده کن.")
                 return
-            user_id = await self._user_id(message)
+            user_id = await self._user_id(message, register=True)
             if user_id is None:
-                await message.answer("⛔ این ربات در نسخهٔ فعلی فقط برای مالک تنظیم‌شده فعال است.")
+                await message.answer("⛔ حساب کاربری TimePulse فعال نیست. اگر فکر می‌کنی اشتباهی رخ داده، با مدیر ربات تماس بگیر.")
                 return
             keyboard, text = await self._render_menu(user_id)
             account = await self.database.get_account(user_id)
@@ -331,7 +338,7 @@ class TimePulseBot:
                 "/start  نمایش منوی اصلی\n"
                 "/status  مشاهدهٔ وضعیت اتصال و سرویس\n"
                 "/cancel  لغو درخواست ورود در حال انجام\n\n"
-                "نسخهٔ فعلی فقط یک حساب مالک و سرویس Last Name را پشتیبانی می‌کند. "
+                "هر کاربر فقط حساب تلگرام خودش را می‌تواند متصل کند و اطلاعات و سرویس‌هایش از دیگران جداست. "
                 "کد ورود و رمز دومرحله‌ای را هرگز در چت ارسال نکن.",
             )
             await query.answer()
