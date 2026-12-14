@@ -1,17 +1,17 @@
 # Authentication
 
-The authentication flow is implemented by `auth_service.py` and `web_auth.py`. It is designed for a single configured owner in version 1.
+The authentication flow is implemented by `auth_service.py` and `web_auth.py`. Each registered TimePulse user authenticates their own Telegram identity; `OWNER_TELEGRAM_ID` assigns the single owner role.
 
 ## Security model
 
 A Telethon session is an account-level credential. It is not a permission limited to profile editing. Login codes, two-step verification passwords, temporary session state and persisted StringSessions are highly sensitive.
 
-The account authenticated through MTProto must have exactly the same Telegram user ID as `OWNER_TELEGRAM_ID`. The owner must share their own Telegram contact using Telegram's contact-sharing button. Missing `contact.user_id` or another person's contact is rejected.
+The account authenticated through MTProto must have exactly the same Telegram user ID as the requesting TimePulse user's stored `telegram_user_id`. The user must share their own Telegram contact using Telegram's contact-sharing button. Missing `contact.user_id` or another person's contact is rejected. This check is performed both before requesting the login code and after MTProto sign-in.
 
 ## Flow
 
-1. The owner runs `/start` and shares their own contact.
-2. The bot verifies the sender ID and the contact's `user_id`; it normalizes the international phone number for the MTProto request.
+1. A person opens the bot in a private chat and runs `/start`. The bot creates or resolves a `member` profile; the configured owner is already bootstrapped with the `owner` role.
+2. The user shares their own contact. The bot verifies the sender ID and the contact's `user_id`; it normalizes the international phone number for the MTProto request.
 3. The server creates the pending account and challenge rows and a cryptographically random token with 256 bits of entropy. Only its SHA-256 hash is stored in SQLite.
 4. Telethon connects using an in-memory `StringSession` and requests a login code. Telegram chooses the delivery channel; TimePulse does not promise SMS. The link is sent only after Telegram accepts the code request.
 5. The bot sends `PUBLIC_BASE_URL/auth#token=...`. The bearer token is in the URL fragment, not the query string or server request path.
@@ -20,7 +20,7 @@ The account authenticated through MTProto must have exactly the same Telegram us
 8. The owner enters the login code in the browser. The server calls Telethon `sign_in` with the original phone and `phone_code_hash`.
 9. If Telethon raises `SessionPasswordNeededError`, the browser requests the two-step verification password and the server calls the password sign-in method.
 10. Immediately after Telegram accepts sign-in, the StringSession is encrypted with AES-256-GCM and stored on the account row with `revocation_pending` status. It is not usable by services while identity is unverified.
-11. The authenticated account identity is verified against the configured owner ID. An identity mismatch is rejected and the new session is remotely logged out best-effort.
+11. The authenticated account identity is verified against the requesting user's Telegram ID from the database. An identity mismatch is rejected and the new session is remotely logged out best-effort.
 12. The verified encrypted session is promoted to `active`, and the challenge completion plus service-row creation are committed in one database transaction.
 13. The temporary client becomes the managed account client, the challenge is no longer usable, and the bot confirmation is sent. The link message is deleted best-effort.
 
@@ -55,4 +55,4 @@ The bot never asks for login codes or 2FA passwords in chat. User-facing errors 
 
 ## Logout
 
-Disconnect is considered successful only after Telethon confirms remote logout. If Telegram cannot confirm the revocation, the account enters `revocation_pending`, its service is paused, and the encrypted session remains available for a later retry. A process restart retries the remote revocation. If remote logout cannot be completed, the owner must revoke the session from Telegram's Devices screen before deleting recovery material.
+Disconnect is considered successful only after Telethon confirms remote logout. If Telegram cannot confirm the revocation, the account enters `revocation_pending`, its service is paused, and the encrypted session remains available for a later retry. A process restart retries the remote revocation. If remote logout cannot be completed, the affected user must revoke the session from Telegram's Devices screen before deleting recovery material.
