@@ -1,8 +1,8 @@
 # ⏰ TimePulse
 
-**TimePulse is a Python-based Telegram account utility platform.** Its first release connects one owner-controlled Telegram account and can automatically set the account's last name to the current time in `Asia/Tehran`.
+**TimePulse is a multi-user Python platform for Telegram account utilities.** Each person who starts the bot gets an isolated profile, can connect only their own Telegram account, and can independently enable the Last Name clock (`Asia/Tehran`).
 
-The Telegram bot is the permanent control interface. A small, short-lived HTTPS page is used only to complete Telegram sign-in. The database is designed with explicit user/account ownership from the first migration, while public multi-user access remains disabled in version 1.
+The Telegram bot is the permanent control interface. A small, short-lived HTTPS page is used only to complete Telegram sign-in. Users, Telegram accounts, authentication challenges and service instances are scoped to their owner in the database.
 
 > **Live deployment status (14 December 2026):** TimePulse is running on the Wispbyte free Python hosting tier. Owner-only bot access, browser-based Telegram sign-in and the Last Name service have been exercised successfully on that deployment. See [the Wispbyte hosting guide](docs/WISPBYTE_FREE_HOSTING.md). This verifies the documented instance, not every Wispbyte node or other hosting provider.
 
@@ -16,15 +16,16 @@ The Telegram bot is the permanent control interface. A small, short-lived HTTPS 
 - A cooperative scheduler and a Tehran-time Last Name service.
 - Hosting-neutral HTTP listener using `SERVER_PORT` and `0.0.0.0`, with a verified Wispbyte deployment recipe.
 - Bundled `tzdata` so `Asia/Tehran` resolves even on hosts without a system timezone database.
-- Owner-only, private-chat-only bot controls (`/start`, `/status`, `/cancel`) and an unauthenticated `/health` endpoint that only reports process liveness.
+- Open registration through private `/start`; private-chat-only controls (`/start`, `/status`, `/cancel`) resolve every action against the sender's own TimePulse user ID. `/health` remains an unauthenticated process-liveness endpoint.
 - Core unit and database tests, plus targeted regression coverage for Unicode Telegram contact numbers and browser authentication state mapping. A complete test-suite pass on Python 3.14 is not claimed here.
 
-## 🧱 Version 1 limits
+## 🧱 Multi-user policy and limits
 
-- Only `OWNER_TELEGRAM_ID` can use the bot.
-- One connected Telegram account is supported.
-- The Last Name service is initially disabled and must be enabled from the bot.
-- Public registration, invitations, user roles beyond the owner, quotas and multi-user access are not enabled.
+- Anyone can register by starting the bot in a private chat. The configured `OWNER_TELEGRAM_ID` remains the single owner; new users receive the `member` role.
+- Each user can connect one Telegram account, and the final MTProto identity must exactly match that user's Telegram ID. A Telegram account cannot be linked to two TimePulse users.
+- Account sessions are encrypted with user/account-bound AES-GCM context; account, challenge and service queries are scoped to the owning user.
+- Each user's Last Name service is initially disabled and must be enabled independently from their bot menu.
+- The current implementation has open registration but no invitations, subscription tiers, quotas or self-service suspension. Wispbyte's free resources are finite, so this is not a promise of unlimited concurrent users.
 - Phone/code/2FA login state is memory-only and invalidated after restart. If Telegram has already accepted sign-in, an encrypted recovery session stays `revocation_pending` and startup attempts to revoke it; it is never activated without identity verification.
 - The app must run as one process against one local persistent SQLite file. Do not run multiple replicas against the same SQLite database.
 
@@ -93,7 +94,7 @@ Other providers must supply a persistent writable filesystem, outbound Telegram 
 | Variable | Required | Description |
 |---|---:|---|
 | `BOT_TOKEN` | Yes | Telegram Bot API token. |
-| `OWNER_TELEGRAM_ID` | Yes | Numeric Telegram user ID allowed to operate version 1. |
+| `OWNER_TELEGRAM_ID` | Yes | Numeric Telegram user ID that receives the `owner` role; all other registered users receive `member`. |
 | `API_ID` | Yes | Numeric Telegram MTProto API ID. |
 | `API_HASH` | Yes | Private Telegram MTProto API Hash, exactly 32 hexadecimal characters. |
 | `SESSION_ENCRYPTION_KEY` | Yes | Canonical padded URL-safe Base64 encoding of exactly 32 random bytes. On the documented Wispbyte setup, leave it empty in `timepulse.env`; the Startup Command loads the persistent key from `.timepulse-session-key`. |
