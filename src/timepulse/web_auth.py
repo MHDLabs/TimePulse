@@ -15,6 +15,11 @@ from timepulse.config import Settings
 LOGGER = logging.getLogger(__name__)
 COOKIE_NAME = "__Host-timepulse"
 
+
+def _browser_state_after_code(auth_state: str) -> str:
+    """Translate AuthenticationService states to the browser UI state vocabulary."""
+    return "password" if auth_state == "password_required" else auth_state
+
 AUTH_HTML = r'''<!doctype html>
 <html lang="fa" dir="rtl">
 <head>
@@ -231,7 +236,7 @@ class AuthWebServer:
             COOKIE_NAME, path="/", secure=True, httponly=True, samesite="Strict"
         )
             return response
-        return web.json_response({"ok": True, "state": "password_required"})
+        return web.json_response({"ok": True, "state": _browser_state_after_code(state)})
 
     async def _submit_password(self, request: web.Request) -> web.Response:
         data = await self._read_json(request)
