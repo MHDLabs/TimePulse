@@ -4,7 +4,7 @@
 
 The Telegram bot is the permanent control interface. A small, short-lived HTTPS page is used only to complete Telegram sign-in. The database is designed with explicit user/account ownership from the first migration, while public multi-user access remains disabled in version 1.
 
-> **Version 1 status:** Python implementation is included. A live Telegram login and Bot-Hosting deployment still require the deployment secrets and a real account-level integration test.
+> **Live deployment status (14 December 2026):** TimePulse is running on the Wispbyte free Python hosting tier. Owner-only bot access, browser-based Telegram sign-in and the Last Name service have been exercised successfully on that deployment. See [the Wispbyte hosting guide](docs/WISPBYTE_FREE_HOSTING.md). This verifies the documented instance, not every Wispbyte node or other hosting provider.
 
 ## ✨ What is implemented
 
@@ -14,10 +14,10 @@ The Telegram bot is the permanent control interface. A small, short-lived HTTPS 
 - AES-256-GCM encryption for persisted Telethon StringSessions.
 - SQLite/aiosqlite storage, schema migrations, explicit tenant ownership and owner bootstrap.
 - A cooperative scheduler and a Tehran-time Last Name service.
-- Bot-Hosting-compatible HTTP listener using `SERVER_PORT` and `0.0.0.0`.
+- Hosting-neutral HTTP listener using `SERVER_PORT` and `0.0.0.0`, with a verified Wispbyte deployment recipe.
 - Bundled `tzdata` so `Asia/Tehran` resolves even on hosts without a system timezone database.
 - Owner-only, private-chat-only bot controls (`/start`, `/status`, `/cancel`) and an unauthenticated `/health` endpoint that only reports process liveness.
-- Unit and database tests for core invariants (34 tests at the time of writing). Bot, web-auth, auth-service and scheduler layers do not have dedicated tests yet.
+- Core unit and database tests, plus targeted regression coverage for Unicode Telegram contact numbers and browser authentication state mapping. A complete test-suite pass on Python 3.14 is not claimed here.
 
 ## 🧱 Version 1 limits
 
@@ -30,11 +30,11 @@ The Telegram bot is the permanent control interface. A small, short-lived HTTPS 
 
 ## 🛠 Requirements
 
-- Python 3.11 or newer targeted (`requires-python = ">=3.11"`). The test suite has been verified on Python 3.12; the Bot-Hosting Python 3.14 runtime has not been verified yet.
+- Python 3.11 or newer (`requires-python = ">=3.11"`). The test suite has been exercised on Python 3.12. The live Wispbyte deployment started successfully on Python 3.14.10; this does not mean the full test suite was run on Python 3.14.
 - A Telegram bot token from [@BotFather](https://t.me/BotFather).
 - Telegram API ID and API Hash from [my.telegram.org/apps](https://my.telegram.org/apps).
 - A persistent writable data directory.
-- For browser sign-in in production, a public HTTPS domain routed through Bot-Hosting Edge.
+- For browser sign-in in production, a public HTTPS domain with the expected Host, Origin and `X-Forwarded-Proto: https` behavior. The Wispbyte subdomain setup is documented separately.
 
 ## 🚀 Run locally
 
@@ -76,26 +76,17 @@ python main.py
 
 The browser authentication endpoints intentionally reject plain HTTP and unexpected Host/Origin headers. For a local end-to-end login test, use a trusted HTTPS tunnel or a local reverse proxy that provides the same `Host` and `X-Forwarded-Proto: https` contract as the production Edge. Do not weaken the production checks to make local HTTP work.
 
-## ☁️ Deploy from the public GitHub repository
+## ☁️ Hosting
 
-The one-click Bot-Hosting deployment link is:
+### Wispbyte free Python hosting (verified)
 
-**[Deploy MHDLabs/TimePulse on Bot-Hosting](https://bot-hosting.net/deploy?source=github&repo=MHDLabs/TimePulse&branch=main&name=TimePulse)**
+The documented Wispbyte deployment uses a private `timepulse.env` file, a persistent local SQLite database and an automatic-pull Startup Command. The exact panel settings, environment template, Startup Command, HTTPS/subdomain notes, troubleshooting history and backup precautions are in **[Wispbyte Free Hosting Guide](docs/WISPBYTE_FREE_HOSTING.md)**.
 
-> The Python implementation is on the public `main` branch. Follow `docs/DEPLOYMENT_CHECKLIST.md` before creating the deployment, and treat the deployment as unverified until the live checks there pass.
+The verified instance ran Python 3.14.10, completed browser-based Telegram sign-in and operated the Last Name service. Its Startup Command pulls the latest `main` branch on every start and skips dependency installation when the dependency inputs have not changed.
 
-In the deployment wizard:
+### Other hosting providers
 
-1. Select **Application** and **GitHub** as the source.
-2. Use `MHDLabs/TimePulse`, branch `main`, and enable automatic pull on restart.
-3. Select Python 3.14 (or another Python version 3.11+; verify the pinned dependencies install on the selected runtime).
-4. Keep `main.py` as the entry file. The repository includes `requirements.txt` for dependency installation.
-5. Add the environment variables listed below as secrets where appropriate.
-6. Activate the public HTTPS domain, then set `PUBLIC_BASE_URL` to that exact base URL.
-7. Ensure the deployment has persistent storage for the `data/` directory.
-8. Start the app and inspect the console startup logs, then check the public `/health` endpoint.
-
-The application listens on `0.0.0.0:$SERVER_PORT`. Bot-Hosting supplies `SERVER_PORT`; do not hard-code a port. Public TLS terminates at the platform Edge, which forwards HTTP to the application. The bot uses outbound long polling and does not need a separate inbound webhook port.
+Other providers must supply a persistent writable filesystem, outbound Telegram Bot API/MTProto connectivity, one stable application process and a public HTTPS reverse proxy that preserves the required Host, Origin and `X-Forwarded-Proto: https` contract. The separate [hosting notes](docs/HOSTING.md) and [deployment checklist](docs/DEPLOYMENT_CHECKLIST.md) include the historical Bot-Hosting path; Wispbyte verification does not imply that another provider has been tested.
 
 ## 🔐 Environment variables
 
@@ -105,11 +96,11 @@ The application listens on `0.0.0.0:$SERVER_PORT`. Bot-Hosting supplies `SERVER_
 | `OWNER_TELEGRAM_ID` | Yes | Numeric Telegram user ID allowed to operate version 1. |
 | `API_ID` | Yes | Numeric Telegram MTProto API ID. |
 | `API_HASH` | Yes | Private Telegram MTProto API Hash, exactly 32 hexadecimal characters. |
-| `SESSION_ENCRYPTION_KEY` | Yes | Canonical padded URL-safe Base64 encoding of exactly 32 random bytes. |
+| `SESSION_ENCRYPTION_KEY` | Yes | Canonical padded URL-safe Base64 encoding of exactly 32 random bytes. On the documented Wispbyte setup, leave it empty in `timepulse.env`; the Startup Command loads the persistent key from `.timepulse-session-key`. |
 | `SESSION_ENCRYPTION_KEY_ID` | Yes | Non-secret identifier for the active encryption key, up to 64 characters from `A-Za-z0-9._-`. |
 | `PUBLIC_BASE_URL` | Yes | Canonical public HTTPS origin only: no credentials, path, query or fragment, and no non-standard port. |
 | `DATABASE_PATH` | No | Defaults to `data/timepulse.sqlite3`. |
-| `SERVER_PORT` | Platform | Defaults to 8000 locally; Bot-Hosting supplies it automatically. |
+| `SERVER_PORT` | Yes on hosted deployments | Use the host's primary allocated port. Wispbyte's guide shows where to find it and how to set it in `timepulse.env`; local default is 8000. |
 | `AUTH_LINK_TTL` | No | Defaults to 300 seconds; allowed range 60 to 1800. This is the deadline for the whole browser login flow, not only for opening the link. |
 | `AUTH_MAX_ATTEMPTS` | No | Defaults to 5 failed code/password attempts; allowed range 1 to 20. |
 | `LOG_LEVEL` | No | Defaults to `INFO`. |
@@ -129,7 +120,7 @@ pytest -q
 
 A Telethon session grants account-level access, not just profile-edit permission. TimePulse never asks for login codes or two-step verification passwords in Telegram chat. It does not log phone numbers, codes, passwords or session strings. The database and backups remain sensitive even though session strings are encrypted. SQLite runs with WAL, a finite busy timeout, serialized operations and full synchronous commits; use a dedicated data directory, because the database parent directory and file are restricted to owner-only permissions where the host permits it.
 
-See [SECURITY.md](SECURITY.md), [the authentication design](docs/AUTHENTICATION.md), [the database design](docs/DATABASE.md) and [the hosting guide](docs/HOSTING.md).
+See [SECURITY.md](SECURITY.md), [the authentication design](docs/AUTHENTICATION.md), [the database design](docs/DATABASE.md), [the general hosting guide](docs/HOSTING.md) and the [Wispbyte free hosting guide](docs/WISPBYTE_FREE_HOSTING.md).
 
 ## 📚 Documentation
 
@@ -137,8 +128,9 @@ See [SECURITY.md](SECURITY.md), [the authentication design](docs/AUTHENTICATION.
 - [Database design](docs/DATABASE.md)
 - [Authentication flow](docs/AUTHENTICATION.md)
 - [Development guide](docs/DEVELOPMENT.md)
-- [Hosting guide](docs/HOSTING.md)
-- [Production deployment checklist](docs/DEPLOYMENT_CHECKLIST.md)
+- [General hosting guide](docs/HOSTING.md)
+- [Wispbyte free hosting guide](docs/WISPBYTE_FREE_HOSTING.md)
+- [Other-provider deployment checklist](docs/DEPLOYMENT_CHECKLIST.md)
 - [Roadmap](ROADMAP.md)
 - [Persian README](README-fa.md)
 
