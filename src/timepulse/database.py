@@ -158,6 +158,37 @@ class Database:
             )
             return int(cursor.lastrowid)
 
+    async def get_or_create_user(self, telegram_user_id: int, owner_telegram_id: int) -> int:
+        """Register a Telegram user once, preserving the configured owner role."""
+        if telegram_user_id <= 0:
+            raise DatabaseError("Invalid Telegram user ID")
+        role = "owner" if telegram_user_id == owner_telegram_id else "member"
+        now = utc_now()
+        async with self.transaction() as conn:
+            cursor = await conn.execute(
+                "SELECT id, role, status FROM users WHERE telegram_user_id = ?",
+                (telegram_user_id,),
+            )
+            row = await cursor.fetchone()
+            if row:
+                if row["status"] != "active":
+                    raise DatabaseError("User is not active")
+                if row["role"] != role:
+                    raise DatabaseError("Telegram user role conflicts with configured owner")
+                return int(row["id"])
+            cursor = await conn.execute(
+                "INSERT INTO users(telegram_user_id, role, status, created_at, updated_at) "
+                "VALUES (?, ?, 'active', ?, ?)",
+                (telegram_user_id, role, now, now),
+            )
+            return int(cursor.lastrowid)
+
+    async def get_user_by_id(self, user_id: int) -> dict[str, Any] | None:
+        return await self.fetch_one(
+            "SELECT * FROM users WHERE id = ?",
+            (user_id,),
+        )
+
     async def get_user_by_telegram_id(self, telegram_user_id: int) -> dict[str, Any] | None:
         return await self.fetch_one(
             "SELECT * FROM users WHERE telegram_user_id = ? AND status = 'active'",
