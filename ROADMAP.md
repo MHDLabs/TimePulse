@@ -1,12 +1,12 @@
 # TimePulse Roadmap
 
-Checked items mean the code exists. Where behavior still needs live verification, the unchecked items in Phase 5 say so explicitly. Deployment configuration and real Telegram account tests require operator-provided credentials.
+Checked items mean the code exists. Live multi-user operation on Wispbyte still requires the repository pull/restart and a real second-user login test.
 
 ## Phase 0: Documentation and architecture
 
 - [x] Remove the legacy JavaScript/Cloudflare implementation from the working tree while preserving Git history.
 - [x] Define the Python one-process runtime.
-- [x] Define the multi-user-ready relational model with owner-only version 1 policy.
+- [x] Define the multi-user relational model with explicit user/account/service ownership.
 - [x] Define the authentication, session encryption and reverse-proxy security requirements.
 - [x] Document Bot-Hosting deployment expectations.
 
@@ -24,7 +24,7 @@ Checked items mean the code exists. Where behavior still needs live verification
 ## Phase 2: Telegram bot
 
 - [x] Integrate aiogram with long polling.
-- [x] Enforce `OWNER_TELEGRAM_ID` on every handler.
+- [x] Register users from private `/start` and resolve every handler against the sender's own user record.
 - [x] Implement `/start`, `/status`, `/cancel`, Contact Sharing and inline management controls.
 - [x] Keep bot handlers separate from authentication and service implementation.
 
@@ -32,11 +32,11 @@ Checked items mean the code exists. Where behavior still needs live verification
 
 - [x] Add temporary Telethon in-memory clients.
 - [x] Request Telegram login codes without terminal interaction.
-- [x] Add owner-bound, single-use, short-lived browser links.
+- [x] Add requester-bound, single-use, short-lived browser links.
 - [x] Keep link and browser session tokens hashed in the database.
 - [x] Add the temporary aiohttp authentication page.
 - [x] Add login code and two-step verification handling.
-- [x] Verify the final Telegram account ID against the configured owner.
+- [x] Verify the final Telegram account ID against the requesting user's stored Telegram ID.
 - [x] Encrypt persisted StringSessions and restore active clients after restart.
 - [x] Invalidate pending login flows on restart.
 - [x] Add remote logout confirmation and revocation-pending recovery state.
@@ -62,13 +62,19 @@ Checked items mean the code exists. Where behavior still needs live verification
 - [ ] Configure deployment secrets, public HTTPS domain and persistent storage.
 - [ ] Complete real Telegram login, 2FA, Restart recovery and remote logout tests on the target host.
 - [x] Confirm the public GitHub `main` branch contains the implementation.
-- [ ] Deploy from the public repository link and verify the deployment.
+- [x] Deploy from the public repository link and verify the initial owner deployment on Wispbyte.
+- [ ] Pull the multi-user changes and restart Wispbyte; verify a second real user end-to-end.
 
-## Future: Multi-user access
+## Phase 6: Multi-user access
 
-- [ ] Define invitation/registration policy and identity verification.
-- [ ] Add roles, quotas, service limits and user lifecycle controls.
-- [ ] Add per-user account limits and user-facing isolation tests.
+- [x] Enable open self-registration through private `/start`.
+- [x] Preserve one configured owner and assign `member` role to new users.
+- [x] Bind contact sharing and final MTProto identity verification to the requesting user.
+- [x] Enforce one Telegram account per TimePulse user and unique Telegram account ownership.
+- [x] Add multi-user database isolation tests for accounts, services and scheduler queries.
+- [x] Add login identity-binding regression tests.
+- [ ] Verify a second real Telegram user login and service activation on the Wispbyte deployment.
+- [ ] Add invitation/approval mode, quotas, and owner user-management controls if required.
 - [ ] Revisit PostgreSQL before introducing multiple application processes or hosts.
 
 ## Release gate
