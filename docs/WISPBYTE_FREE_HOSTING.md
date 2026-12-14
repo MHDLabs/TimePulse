@@ -2,7 +2,7 @@
 
 این راهنما تجربهٔ استقرار واقعی TimePulse روی سرور رایگان Python در Wispbyte را ثبت می‌کند. دستور Startup برای ساختار فعلی مخزن و تنظیماتی نوشته شده که در استقرار ثبت‌شده استفاده شدند.
 
-> **وضعیت استقرار — ۱۴ دسامبر ۲۰۲۶:** برنامه با Python 3.14.10 اجرا شد، Migration دیتابیس اعمال شد، وب‌سرور روی پورت اصلی سرور بالا آمد، ربات وارد حالت polling شد، ورود حساب از طریق مرورگر تکمیل شد و سرویس Last Name توسط مالک فعال و عملکرد آن تأیید شد. این تأیید مربوط به همین استقرار است؛ رفتار تمام Nodeها و پلن‌های Wispbyte لزوماً یکسان نیست.
+> **وضعیت استقرار — ۱۴ دسامبر ۲۰۲۶:** برنامه با Python 3.14.10 اجرا شد، Migration دیتابیس اعمال شد، وب‌سرور روی پورت اصلی سرور بالا آمد، ربات وارد حالت polling شد، ورود حساب از طریق مرورگر تکمیل شد و سرویس Last Name توسط مالک فعال و عملکرد آن تأیید شد. کد برنامه در زمان این تأیید روی Commit `4c12a8de8bbcf90fc55b358ae8f5721253b95405` بود. این تأیید مربوط به همین استقرار است؛ رفتار تمام Nodeها و پلن‌های Wispbyte لزوماً یکسان نیست.
 
 ## ۱. ساختار فایل‌ها
 
@@ -23,7 +23,7 @@ API_HASH=
 
 # Managed by the Startup Command; keep this empty.
 SESSION_ENCRYPTION_KEY=
-SESSION_ENCRYPTION_KEY_ID=wispbyte-v1
+SESSION_ENCRYPTION_KEY_ID=v1
 
 PUBLIC_BASE_URL=https://YOUR-SUBDOMAIN.freesrv.com
 SERVER_PORT=YOUR_PRIMARY_PORT
@@ -49,7 +49,7 @@ LOG_LEVEL=INFO
 - در این استقرار، متغیر BOT_TOKEN با وجود تعریف در بخش Startup پنل به پردازش Python نرسید؛ بررسی محیط اجرا MISSING نشان داد. روش تأییدشده برای این سرور، ذخیرهٔ مقادیر در timepulse.env و بارگذاری با source در Startup Command است. این یک مشاهده از همین استقرار است، نه ادعایی دربارهٔ تمام سرورهای Wispbyte.
 - فایل باید قالب سازگار با Bash داشته باشد: هر متغیر در یک خط و به‌شکل NAME=value. مقادیر واقعی Secret را هرگز در GitHub قرار نده.
 - در این روش SESSION_ENCRYPTION_KEY داخل timepulse.env خالی می‌ماند. Startup Command کلید تصادفی ۳۲ بایتی را فقط یک بار در .timepulse-session-key می‌سازد و پیش از اجرای برنامه Export می‌کند.
-- SESSION_ENCRYPTION_KEY_ID الزامی است و باید بعد از ذخیره‌شدن Sessionها ثابت بماند.
+- SESSION_ENCRYPTION_KEY_ID الزامی است و باید بعد از ذخیره‌شدن Sessionها ثابت بماند. نمونهٔ بالا مقدار `v1` را نشان می‌دهد؛ در استقرار موجود، همین مقدار را حفظ کن. تغییر Key ID بدون مهاجرت Sessionها باعث می‌شود برنامه Envelopeهای قبلی را با شناسهٔ کلید نامعتبر رد کند.
 - PUBLIC_BASE_URL باید مثل https://your-subdomain.freesrv.com باشد. پورت 12682، مسیر /auth، اسلش پایانی، Query یا Fragment را در آن قرار نده.
 - SERVER_PORT باید برابر Primary Port همان سرور باشد. در استقرار ثبت‌شده، پورت اصلی 12682 بود؛ روی سرور دیگر مقدار پنل را جایگزین کن.
 - ساب‌دامین Wispbyte به Primary Port مسیریابی می‌شود؛ آدرس مرورگر را بدون :12682 باز کن. ساب‌دامین‌ها در Wispbyte با وضعیت Beta ارائه می‌شوند و فعال‌بودنشان به‌تنهایی تضمین‌کنندهٔ سلامت مسیر وب نیست. [راهنمای Subdomains](https://wispbyte.com/kb/subdomains)
