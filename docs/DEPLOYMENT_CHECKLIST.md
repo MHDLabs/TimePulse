@@ -1,6 +1,8 @@
-# Production Deployment Checklist
+# Bot-Hosting Deployment Checklist
 
-The Python implementation is on the public `main` branch. Use this checklist to verify a real deployment; until the live checks pass, the deployment is not production-verified.
+> **Wispbyte status:** The free-tier deployment documented in [WISPBYTE_FREE_HOSTING.md](WISPBYTE_FREE_HOSTING.md) was brought online on 14 December 2026. The owner completed browser-based Telegram sign-in and confirmed that Last Name is active and working. This checklist below is specifically for the separate Bot-Hosting setup; its status must not be confused with the verified Wispbyte instance.
+
+The Python implementation is on the public `main` branch. Use this checklist to verify a Bot-Hosting deployment; until the live checks pass on that provider, that deployment is not production-verified.
 
 ## 1. Verify the public repository
 
@@ -20,7 +22,7 @@ Use the public GitHub deployment wizard:
 
 `https://bot-hosting.net/deploy?source=github&repo=MHDLabs/TimePulse&branch=main&name=TimePulse`
 
-Select Application, public GitHub repository, branch `main`, and Python 3.14 (or another Python version 3.11+; the 3.14 runtime is not verified yet). Keep `main.py` as the entry file and enable automatic pull on restart. Ensure `requirements.txt` is installed on startup.
+Select Application, public GitHub repository, branch `main`, and Python 3.11 or newer. Python 3.14.10 ran successfully on Wispbyte, but Bot-Hosting-specific runtime compatibility still needs its own verification. Keep `main.py` as the entry file and enable automatic pull on restart. Ensure `requirements.txt` is installed on startup.
 
 ## 3. Configure environment values
 
@@ -91,7 +93,7 @@ Restore is manual: stop the process, replace the database file with the backup, 
 
 ## 7. Deployment readiness assessment
 
-Status at the last documentation reconciliation (isolated Python 3.12 environment, no real Telegram account, no hosting access):
+Status of the Bot-Hosting path at the last documentation reconciliation (isolated Python 3.12 test environment; no Bot-Hosting access). The Wispbyte live deployment is documented separately above and in WISPBYTE_FREE_HOSTING.md:
 
 | Area | Status | Evidence |
 |---|---|---|
