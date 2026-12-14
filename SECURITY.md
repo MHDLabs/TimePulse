@@ -1,84 +1,130 @@
 # Security Policy
 
-TimePulse is being rewritten in Python; the application is not implemented yet. This document states the security requirements the implementation must meet. It is a design commitment, not a description of running code.
+> TimePulse is still in the documentation and architecture phase. This policy defines requirements for the future implementation; it does not describe a running service.
 
-## The core fact: an MTProto session is an account credential
+## Security boundary
 
-An MTProto session grants account-level access to the Telegram account. It is **not** a narrowly scoped "edit my profile" permission. Anyone holding a usable session can act as the account within Telegram's rules. Every rule below follows from that.
+A Telethon MTProto session grants account-level access. It is not limited to changing the profile. Anyone who obtains a usable session may act as that Telegram account.
 
-- Never store a raw session in GitHub, public artifacts, issue attachments, logs, or chat messages.
-- Never publish database backups, session files, or encryption keys.
-- If a session or key is exposed, revoke/terminate the session from Telegram's active-sessions settings and rotate the encryption key; do not just delete a file and assume safety.
+Treat the following as secrets:
 
-## Session confidentiality and encryption at rest
+- Telegram Bot API token;
+- Telegram API hash and private deployment configuration;
+- session encryption key;
+- plaintext StringSession and temporary Telethon authorization state;
+- login codes, two-step verification passwords, browser challenge tokens, and browser-session tokens;
+- database files and backups, because they contain encrypted account credentials and authentication metadata.
 
-- Session data is encrypted before it is persisted (planned: `cryptography`, with the key supplied via `SESSION_ENCRYPTION_KEY` from the environment).
-- The encryption key is never stored in the repository or in the same backup as the database it protects.
-- Plaintext session material exists only in memory, only while needed.
+## Session encryption at rest
 
-## External secret management
+Use cryptography AES-256-GCM for session envelopes.
 
-- `BOT_TOKEN`, `API_ID`, `API_HASH`, `SESSION_ENCRYPTION_KEY`, and the owner identity come from environment variables / the hosting platform's secret settings.
-- Secrets are never committed, never baked into images or artifacts, and never printed in logs or error messages.
-- `.env` files and local data directories are git-ignored; a committed secret must be treated as compromised and rotated.
+- SESSION_ENCRYPTION_KEY must decode to exactly 32 random bytes.
+- Generate a fresh 96-bit nonce for every encryption operation. Never reuse a nonce with the same key.
+- Store the nonce with the ciphertext and authentication tag in a versioned envelope.
+- Authenticate the account ID, owner ID, and envelope format version as associated data.
+- Store a non-secret SESSION_ENCRYPTION_KEY_ID with each encrypted session to support deliberate key rotation.
+- Reject invalid tags, unknown key IDs, malformed envelopes, owner mismatches, and unsupported versions. Never fall back to plaintext.
+- Keep the key outside SQLite, Git, deployment files, and backups. Only the encrypted session envelope is stored in the database.
 
-## Login challenge security
+Plaintext session material may exist only in process memory while required. Do not write Telethon's default SQLite session file to disk. Use an in-memory StringSession and pass its contents through the encrypted storage boundary.
 
-- Authentication links are cryptographically random, single-use, short-lived (planned default TTL: 300 seconds), bound to the authorized owner, and rate-limited.
-- Only a hash of the challenge token is stored.
-- The bearer token travels in the URL fragment, is exchanged for a server-side challenge, and is removed from browser history after exchange. Credentials never appear in URL query parameters.
-- Login codes and two-step verification passwords are entered only on the temporary HTTPS page. They are never requested in Telegram chat, never logged, and never persisted raw.
-- Telegram chooses how a login code is delivered; it is not always SMS, and the UI must not promise a channel.
-- Challenges are invalidated after use, expiry, or failure limits. Authentication fails closed: any doubt means no session is activated.
-- Deleting the Telegram message that carried the link is best-effort cleanup, not a guarantee.
+Key rotation must be a controlled decrypt-and-re-encrypt operation: verify the new ciphertext before retiring the old key. Keep recovery material protected and separate from the database backup.
 
-## Browser security
+## Secret management
 
-- The authentication page is temporary and minimal: no permanent dashboard, no third-party assets, no analytics.
-- Responses should carry restrictive headers (for example a strict Content-Security-Policy, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store`) so tokens and codes do not leak through referrers or caches.
-- Forms submit over HTTPS only.
+Read secrets from environment variables or the hosting platform's secret settings:
 
-## Authentication rate limits
+- BOT_TOKEN
+- API_ID, API_HASH
+- OWNER_TELEGRAM_ID
+- SESSION_ENCRYPTION_KEY, SESSION_ENCRYPTION_KEY_ID
 
-- Code requests, link generation, and code/password attempts are rate-limited per owner and per challenge.
-- Repeated failures invalidate the challenge and require starting over from the bot.
+Never commit real values, add them to issue comments, paste them into logs, or include them in test fixtures. A secret that enters Git history must be treated as compromised and rotated; deleting the latest file does not erase the historical value.
 
-## Sensitive log redaction
+The .env file, local data directory, SQLite files, WAL/SHM files, Telethon session files, and logs must remain ignored by Git.
 
-- Logs must redact tokens, login codes, passwords, session material, phone numbers beyond what is strictly needed, and full authentication URLs.
-- Error reporting must not include request bodies from the authentication endpoint.
+## Authentication links and browser sessions
 
-## Telegram account authorization
+- Use a cryptographically secure random link token with at least 256 bits of entropy.
+- Store only a one-way hash of the token.
+- Put the token in the URL fragment, never in the query string or path.
+- Exchange it once through a same-origin POST, then remove the fragment from browser history.
+- Issue a separate short-lived browser-session token in a __Host- cookie with Secure, HttpOnly, SameSite=Strict, and Path=/; do not set a cookie Domain.
+- Store only the browser token hash.
+- Bind the challenge to one internal user and pending account.
+- Enforce expiry, attempt limits, rate limits, and atomic one-time redemption.
+- Invalidate on completion, failure, expiry, cancellation, or process restart.
+- Do not derive public links from request Host headers. Use the validated PUBLIC_BASE_URL.
+- Validate the expected host and forwarded HTTPS context at the HTTP boundary. Forwarded headers are not identity credentials.
 
-- Only the configured owner (`OWNER_TELEGRAM_ID`) may use the bot's management interface.
-- The shared contact must belong to the sender; a forwarded or third-party contact is rejected.
-- After MTProto login, the authenticated account's Telegram user ID must match the authorized owner before the session is stored or any service is enabled.
+## Login credentials
 
-## Session revocation
+Login codes and two-step verification passwords:
 
-- The owner must be able to pause services and revoke access from the bot.
-- Revocation disables processing, invalidates pending authentication challenges, attempts MTProto logout, and deletes the stored encrypted session.
+- are entered only on the temporary HTTPS page;
+- are sent only in POST bodies;
+- are held in memory only for the authentication operation;
+- are never requested or accepted in Telegram chat;
+- are never written to SQLite, logs, analytics, traces, or error reports;
+- are discarded immediately after success or failure.
 
-## Data retention
+Telegram controls the login-code delivery channel. Do not assume it is SMS.
 
-- Store only what the services need: encrypted session, service configuration, and minimal operational state.
-- Expired challenges and stale authentication state are cleaned up automatically.
-- Deleting the owner's data removes the encrypted session and service state.
+## Browser hardening
 
-## Backup confidentiality
+The authentication page must be minimal and same-origin. Do not load analytics, external JavaScript, remote fonts, third-party images, or other external assets.
 
-- Database backups contain an encrypted account credential and must be handled as secrets: encrypted in transit and at rest, access-controlled, and never stored together with the encryption key.
+Use restrictive security headers, including a strict Content Security Policy, Referrer-Policy: no-referrer, Cache-Control: no-store, frame protection, and content-type protection. Check the request Origin for state-changing endpoints. Never log authentication request bodies.
+
+The hosting Edge terminates public TLS and forwards plain HTTP to the application. The app must use the expected public HTTPS domain and reject requests without the expected forwarded HTTPS context. Do not assume that the platform's direct node port is encrypted.
+
+## Authorization and tenant isolation
+
+Version 1 allows only OWNER_TELEGRAM_ID. The bot must reject unauthorized users before executing application actions or exposing private status.
+
+The shared contact must identify the sender. After MTProto login, the account ID must match the configured owner before the session is persisted or a service is started.
+
+All private database reads and writes must be scoped by internal user_id. Account and service ownership must be checked together. Never rely on a Telegram username, display name, phone number, callback data, or user-supplied account ID as authorization.
+
+Future multi-user support must add explicit onboarding and cross-user isolation tests before it is enabled.
+
+## Logging and error handling
+
+Use structured logs with a central redaction layer. Never log tokens or full authentication URLs, codes, passwords, session strings, authorization keys, full phone numbers, authentication request bodies, encryption keys, or database contents.
+
+Log safe identifiers such as internal challenge IDs, service keys, status transitions, and sanitized error codes. Avoid dumping raw exception objects when they may contain request or authentication data.
+
+## Revocation and deletion
+
+Pausing a service is not the same as revoking a Telegram session.
+
+Revocation must stop service tasks, attempt MTProto logout, and only then remove the encrypted local session when logout is confirmed. If Telegram is unavailable, keep the account disabled with a revocation_pending state and direct the owner to terminate the session in Telegram's active sessions/devices.
+
+Deleting local ciphertext alone does not invalidate a remote Telegram authorization. Data deletion must also remove service configuration and pending challenges for the selected owner, while retaining no unnecessary personal information.
+
+## Database backups
+
+A database backup contains an encrypted account-level credential and must be treated as sensitive.
+
+- Use SQLite's online backup API or a controlled checkpoint/shutdown export.
+- Do not copy only the main SQLite file during active WAL writes.
+- Keep the encryption key separate from the database and all backups.
+- Encrypt backups in transit and at rest, restrict access, and test restoration.
+- Treat hosting restore points as an additional recovery mechanism, not the only backup.
 
 ## Incident response
 
-If a token, session, key, or database may have been exposed:
+If a session, key, token, or database may have been exposed:
 
-1. Terminate the Telegram session from the account's active-sessions settings.
-2. Rotate the bot token (BotFather) and the session encryption key.
-3. Invalidate pending authentication challenges.
-4. Review logs for unauthorized use, with redaction rules still applied when sharing them.
-5. Only then re-authenticate through the normal flow.
+1. Stop TimePulse services and disable the affected account.
+2. Terminate the affected Telegram session using Telegram's active sessions/devices. If possible, use a valid client to log out.
+3. Rotate the bot token if it may have been exposed.
+4. Rotate the session encryption key using a verified re-encryption procedure; do not simply replace the key and make existing sessions unreadable.
+5. Invalidate all pending authentication challenges.
+6. Review sanitized logs and deployment access.
+7. Re-authenticate only after containment.
 
 ## Reporting
 
-Report security issues privately to the maintainer through the MHDLabs organization rather than opening a public issue with sensitive details. Never include real tokens, codes, sessions, or phone numbers in a report.
+Report security issues privately to the maintainer through the MHDLabs organization. Never include real tokens, codes, sessions, keys, or phone numbers in a public issue.
