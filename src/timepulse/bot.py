@@ -233,8 +233,12 @@ class TimePulseBot:
                 await query.answer("ابتدا حساب تلگرام را متصل کن.", show_alert=True)
                 return
             changed = await self.database.set_service_enabled(user_id, enabled)
-            if changed:
-                self.scheduler.wake()
+            if not changed:
+                await query.answer(
+                    "رکورد سرویس پیدا نشد؛ ابتدا /start را بزن.", show_alert=True
+                )
+                return
+            self.scheduler.wake()
             keyboard, text = await self._render_menu(user_id)
             try:
                 await query.message.edit_text(text, reply_markup=keyboard)
@@ -251,6 +255,11 @@ class TimePulseBot:
             account = await self.database.get_account(user_id)
             if not account:
                 await query.answer("حساب متصلی وجود ندارد.", show_alert=True)
+                return
+            if account["status"] not in {"active", "revocation_pending"}:
+                await query.answer(
+                    "در وضعیت فعلی حسابی برای قطع اتصال وجود ندارد.", show_alert=True
+                )
                 return
             account_id = str(account["id"])
             if account["status"] == "revocation_pending" and not account.get("session_ciphertext"):
@@ -278,18 +287,14 @@ class TimePulseBot:
             except Exception as exc:
                 await self.database.mark_revocation_pending(user_id, account_id)
                 LOGGER.warning("Remote logout could not be confirmed (%s)", type(exc).__name__)
-                confirm = InlineKeyboardMarkup(
-                    inline_keyboard=[
-                        [InlineKeyboardButton(
-                            text="✅ سشن را در Devices تلگرام لغو کردم",
-                            callback_data="revocation:confirm",
-                        )]
-                    ]
-                )
+                # Keep the encrypted revocation handle: automatic retry continues,
+                # and manual confirmation is offered only when no ciphertext exists.
                 await query.message.answer(
-                    "لغو دسترسی از سمت تلگرام هنوز تأیید نشده است. ابتدا از Settings → Devices تلگرام "
-                    "این نشست را دستی خاتمه بده. فقط پس از انجام واقعی آن، دکمهٔ زیر رکورد محلی را پاک می‌کند.",
-                    reply_markup=confirm,
+                    "لغو دسترسی از سمت تلگرام هنوز تأیید نشده است. سرویس متوقف شده و "
+                    "TimePulse به‌صورت خودکار دوباره تلاش می‌کند. اگر عجله داری، "
+                    "این نشست را از Settings → Devices تلگرام دستی خاتمه بده و بعد "
+                    "دوباره دکمهٔ قطع اتصال را بزن "
+                    "تا وضعیت نهایی بررسی و رکورد محلی پاک شود."
                 )
                 await query.answer("لغو دسترسی تأیید نشد.", show_alert=True)
 
@@ -303,6 +308,7 @@ class TimePulseBot:
             if (
                 not account
                 or account["status"] != "revocation_pending"
+                or account.get("session_ciphertext")
             ):
                 await query.answer("وضعیت لغو دستی معتبر نیست.", show_alert=True)
                 return
@@ -323,7 +329,8 @@ class TimePulseBot:
             await query.message.answer(
                 "راهنمای سریع TimePulse\n\n"
                 "/start  نمایش منوی اصلی\n"
-                "/status  مشاهدهٔ وضعیت اتصال و سرویس\n\n"
+                "/status  مشاهدهٔ وضعیت اتصال و سرویس\n"
+                "/cancel  لغو درخواست ورود در حال انجام\n\n"
                 "نسخهٔ فعلی فقط یک حساب مالک و سرویس Last Name را پشتیبانی می‌کند. "
                 "کد ورود و رمز دومرحله‌ای را هرگز در چت ارسال نکن.",
             )

@@ -102,8 +102,17 @@ class TelegramClientManager:
 
     def add(self, account_id: str, client: TelegramClient) -> None:
         """Cache a client only after the authentication service has verified its identity."""
-        self._revocation_clients.pop(account_id, None)
+        replaced = [
+            old
+            for old in (
+                self._clients.get(account_id),
+                self._revocation_clients.pop(account_id, None),
+            )
+            if old is not None and old is not client
+        ]
         self._clients[account_id] = client
+        for old in replaced:
+            asyncio.create_task(self.close_temporary(old))
 
     async def ensure_connected(self, account_id: str) -> TelegramClient | None:
         """Reconnect an active account and verify its identity before use."""
@@ -112,8 +121,6 @@ class TelegramClientManager:
             return None
 
         client = self._clients.get(account_id)
-        if client is not None and client.is_connected():
-            return client
         if client is None:
             try:
                 session = self.cipher.decrypt(

@@ -181,10 +181,12 @@ class Database:
                 # Preserve the existing account row and service configuration while
                 # re-authentication is in progress. Failed attempts must not cascade-delete it.
                 account_id = str(existing["id"])
+                # Keep any previous encrypted session until a verified replacement
+                # is stored; clearing it here would destroy the only revocation
+                # handle if re-authentication is abandoned.
                 await conn.execute(
-                    "UPDATE telegram_accounts SET telegram_user_id = NULL, "
-                    "session_ciphertext = NULL, session_key_id = NULL, session_format_version = NULL, "
-                    "updated_at = ? WHERE id = ? AND user_id = ? AND status = 'reauth_required'",
+                    "UPDATE telegram_accounts SET updated_at = ? "
+                    "WHERE id = ? AND user_id = ? AND status = 'reauth_required'",
                     (now, account_id, user_id),
                 )
             else:
@@ -312,7 +314,8 @@ class Database:
         async with self.transaction() as conn:
             await conn.execute(
                 "UPDATE telegram_accounts SET status = 'revocation_pending', updated_at = ? "
-                "WHERE id = ? AND user_id = ?",
+                "WHERE id = ? AND user_id = ? "
+                "AND status IN ('active', 'reauth_required', 'revocation_pending')",
                 (utc_now(), account_id, user_id),
             )
             await conn.execute(
@@ -326,7 +329,7 @@ class Database:
             await conn.execute(
                 "UPDATE telegram_accounts SET status = 'revoked', telegram_user_id = NULL, session_ciphertext = NULL, "
                 "session_key_id = NULL, session_format_version = NULL, updated_at = ? "
-                "WHERE id = ? AND user_id = ?",
+                "WHERE id = ? AND user_id = ? AND status = 'revocation_pending'",
                 (utc_now(), account_id, user_id),
             )
             await conn.execute(
@@ -391,7 +394,9 @@ class Database:
             count = int(row["attempt_count"]) if row else max_attempts
             if count >= max_attempts:
                 await conn.execute(
-                    "UPDATE auth_challenges SET status = 'failed' WHERE id = ?", (challenge_id,)
+                    "UPDATE auth_challenges SET status = 'failed' "
+                    "WHERE id = ? AND status = 'pending'",
+                    (challenge_id,),
                 )
             return count
 

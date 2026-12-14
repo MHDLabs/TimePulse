@@ -210,7 +210,9 @@ class AuthWebServer:
         except AuthenticationError as exc:
             return web.json_response({"ok": False, "message": str(exc)}, status=400)
         response = web.json_response({"ok": True, "state": "completed"})
-        response.del_cookie(COOKIE_NAME, path="/")
+        response.del_cookie(
+            COOKIE_NAME, path="/", secure=True, httponly=True, samesite="Strict"
+        )
         return response
 
     async def _submit_code(self, request: web.Request) -> web.Response:
@@ -225,7 +227,9 @@ class AuthWebServer:
             return web.json_response({"ok": False, "message": str(exc)}, status=400)
         if state == "completed":
             response = web.json_response({"ok": True, "state": "completed"})
-            response.del_cookie(COOKIE_NAME, path="/")
+            response.del_cookie(
+            COOKIE_NAME, path="/", secure=True, httponly=True, samesite="Strict"
+        )
             return response
         return web.json_response({"ok": True, "state": "password_required"})
 
@@ -240,7 +244,9 @@ class AuthWebServer:
         except AuthenticationError as exc:
             return web.json_response({"ok": False, "message": str(exc)}, status=400)
         response = web.json_response({"ok": True, "state": "completed"})
-        response.del_cookie(COOKIE_NAME, path="/")
+        response.del_cookie(
+            COOKIE_NAME, path="/", secure=True, httponly=True, samesite="Strict"
+        )
         return response
 
     async def start(self) -> None:

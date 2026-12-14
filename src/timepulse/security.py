@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -17,7 +17,7 @@ class SessionDecryptionError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class SessionCipher:
-    key: bytes
+    key: bytes = field(repr=False)
     key_id: str
 
     def __post_init__(self) -> None:

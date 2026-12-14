@@ -6,7 +6,7 @@ import base64
 import binascii
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -37,11 +37,11 @@ def _integer(name: str, default: int, minimum: int = 1, maximum: int | None = No
 
 @dataclass(frozen=True, slots=True)
 class Settings:
-    bot_token: str
+    bot_token: str = field(repr=False)
     owner_telegram_id: int
     api_id: int
-    api_hash: str
-    session_encryption_key: bytes
+    api_hash: str = field(repr=False)
+    session_encryption_key: bytes = field(repr=False)
     session_encryption_key_id: str
     public_base_url: str
     public_host: str
@@ -57,6 +57,8 @@ class Settings:
         if not re.fullmatch(r"[0-9]{6,}:[A-Za-z0-9_-]{20,}", bot_token):
             raise ConfigurationError("BOT_TOKEN has an invalid format")
 
+        _required("OWNER_TELEGRAM_ID")
+        _required("API_ID")
         owner_id = _integer("OWNER_TELEGRAM_ID", 0, maximum=9_223_372_036_854_775_807)
         api_id = _integer("API_ID", 0, maximum=2_147_483_647)
 
@@ -91,13 +93,17 @@ class Settings:
         if public_port not in (None, 443):
             raise ConfigurationError("PUBLIC_BASE_URL must use the standard HTTPS port")
         host = parsed.hostname.encode("idna").decode("ascii").lower()
-        base_url = f"https://{host}"
+        display_host = f"[{host}]" if ":" in host else host
+        base_url = f"https://{display_host}"
 
-        db_path = Path(os.getenv("DATABASE_PATH", "data/timepulse.sqlite3")).expanduser()
+        db_raw = os.getenv("DATABASE_PATH", "data/timepulse.sqlite3").strip()
+        if not db_raw:
+            raise ConfigurationError("DATABASE_PATH must not be empty")
+        db_path = Path(db_raw).expanduser()
         if not db_path.is_absolute():
             db_path = Path.cwd() / db_path
 
-        level = os.getenv("LOG_LEVEL", "INFO").upper()
+        level = os.getenv("LOG_LEVEL", "INFO").strip().upper()
         if level not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
             raise ConfigurationError("LOG_LEVEL is not a valid logging level")
 

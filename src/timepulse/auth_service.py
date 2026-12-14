@@ -93,7 +93,14 @@ class AuthenticationService:
         account_id = await self.database.create_pending_account(user_id)
         token = new_token()
         challenge_id = ""
-        client = TelegramClient(StringSession(), self.settings.api_id, self.settings.api_hash)
+        try:
+            client = TelegramClient(StringSession(), self.settings.api_id, self.settings.api_hash)
+        except Exception as exc:
+            await self.database.delete_pending_account(user_id, account_id)
+            LOGGER.warning("Telegram client construction failed (%s)", type(exc).__name__)
+            raise AuthenticationError(
+                "درخواست کد ورود انجام نشد. اتصال و اطلاعات API را بررسی کن."
+            ) from exc
         try:
             challenge_id, _ = await self.database.create_challenge(
                 user_id, account_id, token_hash(token), self.settings.auth_link_ttl
@@ -129,7 +136,9 @@ class AuthenticationService:
         except Exception as exc:
             await self._discard(challenge_id, user_id, account_id, client)
             LOGGER.warning("Telegram login-code request failed (%s)", type(exc).__name__)
-            raise AuthenticationError("درخواست کد ورود انجام نشد. اتصال و اطلاعات API را بررسی کن.") from exc
+            raise AuthenticationError(
+                "درخواست کد ورود انجام نشد. اتصال و اطلاعات API را بررسی کن."
+            ) from exc
 
     async def register_prompt(self, challenge_id: str, chat_id: int, message_id: int) -> None:
         async with self._lock:
@@ -180,12 +189,15 @@ class AuthenticationService:
                         phone_code_hash=pending.phone_code_hash,
                     )
                 except SessionPasswordNeededError:
+                    pending.auth_attempt_in_progress = False
                     pending.stage = "password"
                     return "password_required", None
                 except (PhoneCodeInvalidError, PhoneCodeExpiredError, PhoneCodeEmptyError):
+                    pending.auth_attempt_in_progress = False
                     await self._record_bad_attempt(pending)
                     raise AuthenticationError("کد ورود اشتباه یا منقضی شده است.")
                 except FloodWaitError as exc:
+                    pending.auth_attempt_in_progress = False
                     raise AuthenticationError(
                         f"تلگرام ورود را موقتاً محدود کرده است. حدود {exc.seconds} ثانیه صبر کن."
                     ) from exc
@@ -221,9 +233,11 @@ class AuthenticationService:
                 pending.auth_attempt_in_progress = True
                 await pending.client.sign_in(password=password)
             except PasswordHashInvalidError:
+                pending.auth_attempt_in_progress = False
                 await self._record_bad_attempt(pending)
                 raise AuthenticationError("رمز دومرحله‌ای اشتباه است.")
             except FloodWaitError as exc:
+                pending.auth_attempt_in_progress = False
                 raise AuthenticationError(
                     f"تلگرام ورود را موقتاً محدود کرده است. حدود {exc.seconds} ثانیه صبر کن."
                 ) from exc
