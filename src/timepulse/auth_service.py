@@ -40,6 +40,7 @@ class PendingLogin:
     user_id: int
     account_id: str
     contact_user_id: int
+    expected_telegram_user_id: int
     phone: str
     phone_code_hash: str
     client: TelegramClient
@@ -118,8 +119,12 @@ class AuthenticationService:
         phone: str,
         chat_id: int,
     ) -> tuple[str, str]:
-        if contact_user_id is None or contact_user_id != self.settings.owner_telegram_id:
-            raise AuthenticationError("فقط مخاطب شخصیِ همان حساب مالک پذیرفته می‌شود.")
+        user = await self.database.get_user_by_id(user_id)
+        if not user or user["status"] != "active":
+            raise AuthenticationError("کاربر TimePulse فعال نیست.")
+        expected_telegram_user_id = int(user["telegram_user_id"])
+        if contact_user_id is None or contact_user_id != expected_telegram_user_id:
+            raise AuthenticationError("فقط مخاطب شخصیِ حساب تلگرام خودت پذیرفته می‌شود.")
         normalized_phone = self.normalize_phone(phone)
         account_id = await self.database.create_pending_account(user_id)
         token = new_token()
@@ -143,6 +148,7 @@ class AuthenticationService:
                 user_id=user_id,
                 account_id=account_id,
                 contact_user_id=contact_user_id,
+                expected_telegram_user_id=expected_telegram_user_id,
                 phone=normalized_phone,
                 phone_code_hash=sent_code.phone_code_hash,
                 client=client,
@@ -330,7 +336,7 @@ class AuthenticationService:
             await self.database.store_auth_recovery_session(
                 pending.user_id,
                 pending.account_id,
-                self.settings.owner_telegram_id,
+                pending.expected_telegram_user_id,
                 ciphertext,
                 self.cipher.key_id,
             )
@@ -353,9 +359,9 @@ class AuthenticationService:
                 "ورود انجام شده، اما تأیید نهایی حساب موقتاً با مشکل شبکه روبه‌رو شد. همین فرم را دوباره ارسال کن."
             ) from exc
 
-        if me is None or int(me.id) != self.settings.owner_telegram_id:
+        if me is None or int(me.id) != pending.expected_telegram_user_id:
             remote_logout_confirmed = await self._discard_pending(pending, "failed")
-            message = "حساب واردشده با حساب مالک مطابقت ندارد. ورود رد شد."
+            message = "حساب واردشده با هویت تلگرامی درخواست‌دهنده مطابقت ندارد. ورود رد شد."
             if not remote_logout_confirmed:
                 message += " سشن برای لغو مجدد نگه داشته شد؛ در صورت نیاز از Settings → Devices آن را دستی لغو کن."
             raise AuthenticationError(message)
@@ -475,7 +481,7 @@ class AuthenticationService:
                     await self.database.store_auth_recovery_session(
                         pending.user_id,
                         pending.account_id,
-                        self.settings.owner_telegram_id,
+                        pending.expected_telegram_user_id,
                         ciphertext,
                         self.cipher.key_id,
                     )
