@@ -144,3 +144,62 @@ async def test_failed_reauthentication_preserves_account_and_service_row(databas
     assert account is not None
     assert account["status"] == "reauth_required"
     assert await database.get_service_state(owner_id) is not None
+
+
+@pytest.mark.asyncio
+async def test_multiple_users_register_and_keep_accounts_and_services_isolated(database) -> None:
+    owner_id = await database.bootstrap_owner(111222333)
+    member_id = await database.get_or_create_user(444555666, 111222333)
+
+    assert member_id != owner_id
+    assert await database.get_or_create_user(444555666, 111222333) == member_id
+    assert (await database.get_user_by_telegram_id(444555666))["role"] == "member"
+
+    owner_account = await database.create_pending_account(owner_id)
+    member_account = await database.create_pending_account(member_id)
+
+    owner_challenge, _ = await database.create_challenge(
+        owner_id, owner_account, "owner-token", 300
+    )
+    member_challenge, _ = await database.create_challenge(
+        member_id, member_account, "member-token", 300
+    )
+
+    await database.store_auth_recovery_session(
+        owner_id, owner_account, 111222333, "owner-ciphertext", "test-key"
+    )
+    await database.complete_authentication(
+        owner_id, owner_account, owner_challenge, 111222333, "owner-ciphertext", "test-key"
+    )
+    await database.store_auth_recovery_session(
+        member_id, member_account, 444555666, "member-ciphertext", "test-key"
+    )
+    await database.complete_authentication(
+        member_id, member_account, member_challenge, 444555666, "member-ciphertext", "test-key"
+    )
+
+    assert (await database.get_account(owner_id))["telegram_user_id"] == 111222333
+    assert (await database.get_account(member_id))["telegram_user_id"] == 444555666
+
+    assert await database.set_service_enabled(member_id, True)
+    owner_service = await database.get_service_state(owner_id)
+    member_service = await database.get_service_state(member_id)
+    assert owner_service["enabled"] == 0
+    assert member_service["enabled"] == 1
+
+    due = await database.get_due_services("9999-12-31T23:59:59+00:00")
+    assert len(due) == 1
+    assert due[0]["user_id"] == member_id
+    assert due[0]["account_id"] == member_account
+
+
+@pytest.mark.asyncio
+async def test_users_cannot_claim_another_users_telegram_identity(database) -> None:
+    owner_id = await database.bootstrap_owner(111222333)
+    member_id = await database.get_or_create_user(444555666, 111222333)
+
+    with pytest.raises(DatabaseError):
+        await database.get_or_create_user(111222333, 999888777)
+
+    assert (await database.get_user_by_id(owner_id))["role"] == "owner"
+    assert (await database.get_user_by_id(member_id))["role"] == "member"
