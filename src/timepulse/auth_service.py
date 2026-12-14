@@ -6,6 +6,7 @@ import asyncio
 import logging
 import re
 import time
+import unicodedata
 from dataclasses import dataclass, field
 
 from telethon import TelegramClient
@@ -71,9 +72,39 @@ class AuthenticationService:
 
     @staticmethod
     def normalize_phone(phone: str) -> str:
-        normalized = re.sub(r"[\s().-]", "", phone)
+        """Normalize Telegram contact numbers to ASCII E.164 without logging the number.
+
+        Telegram contact payloads may contain Unicode digits, non-breaking spaces,
+        direction marks, or an international number without its leading plus sign.
+        """
+        if not isinstance(phone, str) or not phone:
+            raise AuthenticationError(
+                "شمارهٔ مخاطب قالب بین‌المللی معتبر ندارد. شماره باید با کد کشور و + شروع شود."
+            )
+
+        normalized = unicodedata.normalize("NFKC", phone)
+        digits_and_plus: list[str] = []
+        for char in normalized:
+            category = unicodedata.category(char)
+            if char.isdecimal():
+                digits_and_plus.append(str(unicodedata.decimal(char)))
+            elif char == "+":
+                digits_and_plus.append(char)
+            elif char.isspace() or category.startswith(("P", "Z")) or category == "Cf":
+                # Strip ordinary separators and invisible Unicode formatting marks.
+                continue
+            else:
+                raise AuthenticationError(
+                    "شمارهٔ مخاطب قالب بین‌المللی معتبر ندارد. شماره باید با کد کشور و + شروع شود."
+                )
+
+        normalized = "".join(digits_and_plus)
         if normalized.startswith("00"):
             normalized = "+" + normalized[2:]
+        elif not normalized.startswith("+"):
+            # Some Telegram contact payloads omit the plus while retaining the country code.
+            normalized = "+" + normalized
+
         if not re.fullmatch(r"\+[1-9][0-9]{6,14}", normalized):
             raise AuthenticationError(
                 "شمارهٔ مخاطب قالب بین‌المللی معتبر ندارد. شماره باید با کد کشور و + شروع شود."
