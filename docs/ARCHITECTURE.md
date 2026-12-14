@@ -32,12 +32,12 @@ The bot is the only permanent management interface. The browser page is availabl
 |---|---|
 | `config.py` | Load and validate environment configuration once. |
 | `app.py` | Compose components, start services and shut them down in order. |
-| `bot.py` | aiogram handlers, owner authorization and Telegram UI. |
-| `auth_service.py` | In-memory login state, one-time tokens, code/2FA processing and account identity checks. |
+| `bot.py` | aiogram handlers, private-chat registration, per-user authorization and Telegram UI. |
+| `auth_service.py` | In-memory per-user login state, one-time tokens, code/2FA processing and requester-bound account identity checks. |
 | `web_auth.py` | aiohttp routes, HTTPS/Host/Origin checks, browser page and secure cookie. |
 | `telegram_client.py` | Restore, own and close persistent Telethon clients. |
 | `security.py` | AES-256-GCM session envelope and token hashing. |
-| `database.py` | SQLite connection, migrations, transactions and owner-scoped persistence operations. |
+| `database.py` | SQLite connection, migrations, transactions, atomic user registration and tenant-scoped persistence operations. |
 | `last_name_service.py` | One operation: set the connected account's last name to Tehran time. |
 | `scheduler.py` | Coordinate due service work without creating a loop per service. |
 | `time_utils.py` | Time-zone-aware formatting and minute-boundary calculations. |
@@ -57,7 +57,7 @@ The bot is the only permanent management interface. The browser page is availabl
 1. Validate all required environment values. Startup fails closed on missing or malformed secrets.
 2. Open the persistent SQLite file, enable foreign keys/WAL and apply pending migrations.
 3. Cancel unfinished browser challenges and remove unauthenticated pending-account rows. Authenticated-but-unverified sessions remain encrypted with `revocation_pending` status.
-4. Bootstrap the configured owner. If the database belongs to another owner, stop rather than silently replacing ownership.
+4. Bootstrap the configured owner. Member profiles are created lazily when users start the bot in a private chat.
 5. Restore Telethon sessions in one pass: pending remote-revocation records are retried for logout only, and active sessions are decrypted, reconnected and identity-checked. Such revocation-pending sessions are never promoted to active automatically. A transient network failure is not treated as proof that a session was revoked; the manager can retry restoration lazily.
 6. Start aiohttp on `0.0.0.0:$SERVER_PORT`.
 7. Start the scheduler, log startup, and begin aiogram long polling. The startup log line therefore appears before polling is established.
@@ -66,9 +66,9 @@ The bot is the only permanent management interface. The browser page is availabl
 
 Stop the scheduler, stop the HTTP listener, clean up in-memory authentication flows (persisting and revoking any possibly authorized temporary session), disconnect active and revocation-only Telethon clients without treating a disconnect as logout, close the bot HTTP session, checkpoint SQLite WAL and close the database. Normal process shutdown must not revoke an already verified active Telegram session.
 
-## Version 1 access policy
+## Multi-user access policy
 
-The database model has explicit `users`, `telegram_accounts`, and `service_instances` ownership. The application still authorizes only `OWNER_TELEGRAM_ID`, and it supports one active connected account. There is no public registration or way to promote an arbitrary user.
+Private `/start` performs atomic self-registration. `OWNER_TELEGRAM_ID` receives the single `owner` role; all other users receive `member`. Every bot command and callback resolves the sender's private Telegram ID to an active user row. The login flow requires the shared contact and final MTProto identity to match that same user ID. One connected Telegram account per TimePulse user is supported; Telegram account IDs are globally unique across users. Account and service operations are always scoped by internal `user_id`, and encrypted sessions are bound to both `user_id` and `account_id`.
 
 ## Scheduler behavior
 
