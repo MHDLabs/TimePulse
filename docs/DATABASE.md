@@ -20,7 +20,7 @@ Use SQLite with aiosqlite for one application process and one persistent local d
 - A finite `busy_timeout` is configured.
 - `synchronous=FULL` is used because account-session commits are security-critical.
 - WAL autocheckpointing and a controlled checkpoint on shutdown limit journal growth.
-- The database directory/file are restricted to owner-only permissions where supported by the host filesystem.
+- The database parent directory and file are restricted to owner-only permissions where supported by the host filesystem. Use a dedicated data directory; pointing `DATABASE_PATH` at a shared directory restricts that directory.
 - Database access is serialized through one asyncio lock around transactions and reads.
 - Write transactions use `BEGIN IMMEDIATE` and remain short.
 - SQL parameters are bound, never interpolated from user input.
@@ -63,7 +63,7 @@ Each row belongs to a composite `(user_id, account_id)` reference.
 - `service_key`: stable implementation identifier, currently `last_name_clock`.
 - `enabled`: explicit on/off flag.
 - `status`: `stopped`, `running`, `paused` or `error`.
-- `config_json`: validated service settings only; never credentials.
+- `config_json`: reserved for future service settings; currently always `{}` and never credentials.
 - `last_run_at`, `last_success_at`, `next_run_at`.
 - `last_error_code`: sanitized stable code, not an exception traceback.
 
@@ -86,7 +86,7 @@ Stores the monotonically increasing migration version, migration name and UTC ap
 
 - Every account is owned by one `users.id`.
 - Every service instance references both the owner and account using a composite foreign key.
-- Application queries require the resolved owner ID, even in the single-user release.
+- User-facing application queries require the resolved owner ID, even in the single-user release. A few internal lookups use the account UUID directly after ownership has been established.
 - The bot additionally checks the incoming Telegram actor against `OWNER_TELEGRAM_ID` before calling owner-scoped operations.
 - The database owner bootstrap refuses implicit reassignment.
 
@@ -97,3 +97,5 @@ Phone number, `phone_code_hash`, temporary Telethon client, login code and 2FA p
 ## Backups
 
 The database stores encrypted account sessions and remains sensitive. Use SQLite's online backup API or a controlled shutdown/checkpoint, not a naive copy of only the main `.sqlite3` file during writes. Keep the session encryption key separate from the database and its backups. Losing that key makes saved sessions unrecoverable.
+
+Restoring a backup is a manual operator procedure, not an application feature: stop the process, replace the database file with the backup (removing stale `-wal` and `-shm` files), restrict permissions to the owner, keep the same `SESSION_ENCRYPTION_KEY` and key ID, then start and verify `/start` and `/status`. A restore drill has not been performed yet.

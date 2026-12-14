@@ -12,8 +12,8 @@ The account authenticated through MTProto must have exactly the same Telegram us
 
 1. The owner runs `/start` and shares their own contact.
 2. The bot verifies the sender ID and the contact's `user_id`; it normalizes the international phone number for the MTProto request.
-3. Telethon connects using an in-memory `StringSession` and requests a login code. Telegram chooses the delivery channel; TimePulse does not promise SMS.
-4. The server creates a cryptographically random token with 256 bits of entropy. Only its SHA-256 hash is stored in SQLite.
+3. The server creates the pending account and challenge rows and a cryptographically random token with 256 bits of entropy. Only its SHA-256 hash is stored in SQLite.
+4. Telethon connects using an in-memory `StringSession` and requests a login code. Telegram chooses the delivery channel; TimePulse does not promise SMS. The link is sent only after Telegram accepts the code request.
 5. The bot sends `PUBLIC_BASE_URL/auth#token=...`. The bearer token is in the URL fragment, not the query string or server request path.
 6. The browser removes the fragment from its visible URL/history and posts the token to the same-origin exchange endpoint.
 7. The server atomically consumes the one-time link and sets a separate `__Host-timepulse` cookie with `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/` and no `Domain` attribute. Only the cookie token's hash is stored.
@@ -35,7 +35,7 @@ Pending login flows do not survive a process restart. Startup cancels their chal
 ## Limits
 
 - One active challenge per user.
-- Link TTL defaults to 300 seconds.
+- Link TTL defaults to 300 seconds (allowed range 60 to 1800). It is the deadline for the entire browser flow: the challenge expires at that point even after the link has been exchanged for the browser cookie.
 - Code/password failures share a bounded attempt counter; the default maximum is five.
 - Browser session is independent from the original link token.
 - Link redemption is atomic and single-use.

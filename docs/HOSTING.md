@@ -16,7 +16,7 @@ Re-check plan limits and current platform behavior before the actual deployment;
 1. Choose **Application**.
 2. Choose **GitHub**, then enter the public repository URL `https://github.com/MHDLabs/TimePulse`.
 3. Select branch `main` and enable auto-pull at restart.
-4. Select Python 3.14 or another supported Python version 3.11+.
+4. Select Python 3.14 or another Python version 3.11+. The 3.14 runtime is not verified yet.
 5. Use `main.py` as the entry file. Bot-Hosting's Python startup flow installs from `requirements.txt`.
 6. Add the required environment values as platform environment variables; mark secrets as Secret.
 7. Activate a public HTTPS domain.
@@ -38,7 +38,7 @@ The application reads `SERVER_PORT` and binds aiohttp to `0.0.0.0`. Do not hard-
 
 The public browser connects over HTTPS to the Bot-Hosting Edge. Edge terminates TLS and forwards the request to the application. The app does not install a second TLS listener on that primary port.
 
-Bot-Hosting Edge replaces and forwards the standard `Host` and `X-Forwarded-Proto: https` headers for public-domain requests. The primary node port can also be reached directly without TLS; never use that address for browser login, and keep the canonical HTTPS domain as the only advertised authentication URL.
+The application expects Bot-Hosting Edge to forward the standard `Host` and `X-Forwarded-Proto: https` headers for public-domain requests; verify this on the real deployment. The primary node port can also be reached directly without TLS, and the application cannot distinguish a spoofed forwarded header on that port, so never use or share that address for browser login and keep the canonical HTTPS domain as the only advertised authentication URL. The unauthenticated `/health` endpoint answers on both paths and proves only that aiohttp is reachable.
 
 The browser flow requires:
 

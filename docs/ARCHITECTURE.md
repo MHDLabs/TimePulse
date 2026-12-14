@@ -58,10 +58,9 @@ The bot is the only permanent management interface. The browser page is availabl
 2. Open the persistent SQLite file, enable foreign keys/WAL and apply pending migrations.
 3. Cancel unfinished browser challenges and remove unauthenticated pending-account rows. Authenticated-but-unverified sessions remain encrypted with `revocation_pending` status.
 4. Bootstrap the configured owner. If the database belongs to another owner, stop rather than silently replacing ownership.
-5. Restore active Telethon sessions after authenticated decryption and verify each session's Telegram user ID. A transient network failure is not treated as proof that a session was revoked; the manager can retry restoration lazily.
-6. Complete pending remote-revocation attempts, including temporary authenticated sessions left by a process restart, where possible. Such sessions are never promoted to active automatically.
-7. Start aiohttp on `0.0.0.0:$SERVER_PORT`.
-8. Start the scheduler and aiogram long polling.
+5. Restore Telethon sessions in one pass: pending remote-revocation records are retried for logout only, and active sessions are decrypted, reconnected and identity-checked. Such revocation-pending sessions are never promoted to active automatically. A transient network failure is not treated as proof that a session was revoked; the manager can retry restoration lazily.
+6. Start aiohttp on `0.0.0.0:$SERVER_PORT`.
+7. Start the scheduler, log startup, and begin aiogram long polling. The startup log line therefore appears before polling is established.
 
 ## Shutdown sequence
 
@@ -73,7 +72,7 @@ The database model has explicit `users`, `telegram_accounts`, and `service_insta
 
 ## Scheduler behavior
 
-The scheduler runs due work at startup and then wakes at minute boundaries or when the bot enables/disables a service. A successful Last Name run schedules the next minute. `FloodWait` schedules a cooldown for that service; it does not block bot polling or other application components. An unavailable account pauses the service and requires account re-authentication.
+The scheduler runs due work at startup and then wakes at minute boundaries or when the bot enables/disables a service. A successful Last Name run schedules the next minute. `FloodWait` schedules a cooldown for that service; it does not block bot polling or other application components. A transient connection failure is retried at the next minute. Only an unauthorized session, an identity mismatch or a missing Telegram identity pauses the service and requires account re-authentication.
 
 ## Persistence and scaling boundary
 

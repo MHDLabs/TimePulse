@@ -23,7 +23,7 @@ Persistent Telethon sessions use AES-256-GCM.
 - Unknown key IDs, malformed envelopes, owner mismatches and invalid authentication tags fail closed.
 - Plaintext sessions must never be written to the default Telethon SQLite session file or to logs.
 
-The current release uses one active encryption key. Automated key rotation is not implemented. To rotate the key, use a controlled offline migration that decrypts with the old key, encrypts with a new key, verifies every new envelope, and only then retires the old key. Keep a secure recovery copy separate from database backups.
+The current release uses one active encryption key. Automated key rotation is not implemented and no rotation tool is provided. Changing the key or key ID alone makes stored sessions undecryptable and forces re-authentication, and the previous remote session may remain authorized in Telegram until it is revoked from Devices. A safe rotation would need a controlled offline migration that decrypts with the old key, encrypts with a new key, verifies every new envelope, and only then retires the old key. Keep a secure recovery copy separate from database backups.
 
 ## Login protection
 
@@ -35,12 +35,16 @@ The current release uses one active encryption key. Automated key rotation is no
 - The browser uses a separate hashed session token in a Secure, HttpOnly, SameSite=Strict, host-only cookie.
 - Browser requests validate Host, HTTPS forwarding and Origin.
 - Login code and 2FA password are accepted only by the temporary browser page, never in chat.
+- The contact message containing the phone number stays in the private bot chat history; TimePulse does not delete it. The login-link message is deleted best-effort after completion or cleanup.
+- There is no per-IP rate limiting on the browser endpoints. Protection rests on the 256-bit token, single-use redemption, the flow deadline and the bounded code/password attempt counter.
 - Phone numbers, login codes, 2FA passwords and phone-code hashes are memory-only and invalidated on restart. Immediately after Telegram accepts a login, an encrypted recovery StringSession may be stored under `revocation_pending`; startup uses it only to revoke an unfinished login and never to activate it automatically.
 - Code/password attempts are bounded.
 
 ## Logging and errors
 
 Do not log phone numbers, authentication codes, passwords, token values, API hashes, session strings, cookies or request bodies. User-visible errors must not contain raw exception text or sensitive response payloads. Log sanitized error classes and stable service error codes.
+
+Implemented controls: application log sites record exception class names rather than payloads, the aiohttp access log is disabled, the Telethon logger is forced to `ERROR`, and a root-handler filter redacts the configured bot token, API hash and encryption key plus bot-token-shaped strings. The filter rewrites the formatted message only; it does not sanitize exception tracebacks, so `exc_info` logging must not be added around authentication code. Secret-bearing settings and cipher objects exclude secret fields from their `repr`.
 
 ## Revocation
 
@@ -58,4 +62,4 @@ Local deletion is not equivalent to remote Telegram logout. TimePulse marks disc
 
 ## Reporting
 
-Report security issues privately to the repository maintainers. Do not publish usable session material, live login links, API credentials or exploit details in public issues.
+Report security issues privately to the repository maintainers through GitHub private vulnerability reporting if it is enabled for the repository; no public contact address is published. Do not publish usable session material, live login links, API credentials or exploit details in public issues.

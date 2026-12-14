@@ -12,7 +12,7 @@ TimePulse is packaged for the Bot-Hosting Python Application runtime. Use the pu
 - Source: GitHub
 - Repository: `MHDLabs/TimePulse`
 - Branch: `main`
-- Python: 3.14 (or supported 3.11+)
+- Python: 3.14 (or 3.11+; the 3.14 runtime is not verified yet)
 - Entry file: `main.py`
 - Dependencies: `requirements.txt`
 - Auto-pull at restart: enabled
@@ -45,7 +45,7 @@ python -c "import base64,secrets; print(base64.urlsafe_b64encode(secrets.token_b
 
 ## Network
 
-The process binds aiohttp to `0.0.0.0:$SERVER_PORT`. Telegram bot updates use outbound long polling. The only public HTTP application feature is the temporary `/auth` flow.
+The process binds aiohttp to `0.0.0.0:$SERVER_PORT`. Telegram bot updates use outbound long polling. The public HTTP surface is the temporary `/auth` flow plus unauthenticated `/` and `/health` liveness responses. The health response proves only that aiohttp is reachable.
 
 Activate the deployment's public HTTPS domain, then set `PUBLIC_BASE_URL` to its exact HTTPS origin. The platform Edge terminates TLS and forwards HTTP to the application. The application requires the expected Host, `X-Forwarded-Proto: https` and same-origin Origin header for browser authentication. Do not share or use the direct node address for login.
 
@@ -65,9 +65,9 @@ python tools/backup_database.py --database data/timepulse.sqlite3 --destination 
 2. Start the deployment and inspect Console output.
 3. Open the bot and send `/start` from the configured owner account.
 4. Share your own contact using the bot's contact button.
-5. Complete the login code and, if requested, 2FA only in the public HTTPS browser page.
+5. Open the short-lived link the bot sends, then complete the login code and, if requested, 2FA only in that public HTTPS browser page. The whole flow must finish within `AUTH_LINK_TTL` seconds of the link being created.
 6. Return to the bot and enable the Last Name service.
-7. Restart the deployment and verify that the encrypted session is restored and the service resumes.
+7. Restart the deployment and verify that the encrypted session is restored and the service resumes if it was enabled before the restart.
 
 The service is initially disabled. Version 1 supports one owner and one connected Telegram account. Public multi-user registration is not enabled.
 

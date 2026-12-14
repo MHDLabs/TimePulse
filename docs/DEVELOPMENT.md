@@ -2,7 +2,7 @@
 
 ## Runtime and dependencies
 
-- Python 3.11 or newer (Bot-Hosting currently offers Python 3.14).
+- Python 3.11 or newer targeted; verified on 3.12. Bot-Hosting offers Python 3.14, which is not verified yet; re-check platform runtimes before deployment.
 - aiogram for Telegram Bot API long polling.
 - Telethon for MTProto.
 - aiohttp for the temporary browser authentication flow.
@@ -11,7 +11,7 @@
 - tzdata as a portable IANA timezone database fallback.
 - pytest and pytest-asyncio for tests.
 
-Runtime versions are pinned in `requirements.txt`, which is the authoritative deployment dependency list. Test-only dependencies are in `requirements-dev.txt`. `pyproject.toml` holds project metadata and test/lint configuration.
+Runtime versions are pinned in `requirements.txt`, which is the authoritative deployment dependency list. Test-only dependencies are in `requirements-dev.txt`. `pyproject.toml` holds project metadata (package version 0.1.0; "version 1" in the docs means the first-release scope) and test/lint configuration. The package is not pip-installable as-is; run it from the repository root with `main.py`.
 
 ## Local setup
 
@@ -57,6 +57,8 @@ TimePulse/
 │   ├── time_utils.py
 │   └── web_auth.py
 ├── tests/
+├── tools/
+│   └── backup_database.py
 └── docs/
 ```
 
@@ -66,7 +68,7 @@ Add a module only when it has a real responsibility. Keep files cohesive, avoid 
 
 - One asyncio event loop and one application process.
 - One long-lived SQLite connection serialized through the database lock.
-- Every query that reads user-owned data takes an owner ID.
+- Every user-facing query that reads user-owned data takes an owner ID.
 - Never log secrets or raw authentication exception payloads.
 - Never create a Telethon `SQLiteSession` on disk; persistent sessions must pass through `StringSession` and the encryption boundary.
 - Avoid network calls inside database transactions.
@@ -76,8 +78,8 @@ Add a module only when it has a real responsibility. Keep files cohesive, avoid 
 - Use parameterized SQL.
 - Schedule normal service updates against the next Tehran minute boundary, not a fixed 60-second sleep from an arbitrary start time.
 - Add migrations rather than editing a migration already applied to a user's database.
-- Add tests for ownership, authentication state transitions, restart-time revocation recovery and scheduler failure paths.
+- Target coverage includes ownership, authentication state transitions, restart-time revocation recovery and scheduler failure paths. Current tests cover configuration, database, migrations, encryption, client-manager and time utilities; bot, web-auth, auth-service and scheduler tests are still missing.
 
 ## Dependency updates
 
-Before updating a pinned dependency, review its stable release notes and supported Python versions. Update `requirements.txt`, run the full test suite, run `ruff check .` and `ruff format --check .`, and check the Bot-Hosting runtime compatibility. Do not adopt a prerelease dependency for production without an explicit compatibility test.
+Before updating a pinned dependency, review its stable release notes and supported Python versions. Update `requirements.txt`, run the full test suite, run `ruff check .` and `ruff format --check .` (neither passes yet; do not add new violations), and check the Bot-Hosting runtime compatibility. Do not adopt a prerelease dependency for production without an explicit compatibility test.

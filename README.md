@@ -15,7 +15,9 @@ The Telegram bot is the permanent control interface. A small, short-lived HTTPS 
 - SQLite/aiosqlite storage, schema migrations, explicit tenant ownership and owner bootstrap.
 - A cooperative scheduler and a Tehran-time Last Name service.
 - Bot-Hosting-compatible HTTP listener using `SERVER_PORT` and `0.0.0.0`.
-- Unit and database tests for core invariants.
+- Bundled `tzdata` so `Asia/Tehran` resolves even on hosts without a system timezone database.
+- Owner-only, private-chat-only bot controls (`/start`, `/status`, `/cancel`) and an unauthenticated `/health` endpoint that only reports process liveness.
+- Unit and database tests for core invariants (34 tests at the time of writing). Bot, web-auth, auth-service and scheduler layers do not have dedicated tests yet.
 
 ## 🧱 Version 1 limits
 
@@ -28,7 +30,7 @@ The Telegram bot is the permanent control interface. A small, short-lived HTTPS 
 
 ## 🛠 Requirements
 
-- Python 3.11 or newer.
+- Python 3.11 or newer targeted (`requires-python = ">=3.11"`). The test suite has been verified on Python 3.12; the Bot-Hosting Python 3.14 runtime has not been verified yet.
 - A Telegram bot token from [@BotFather](https://t.me/BotFather).
 - Telegram API ID and API Hash from [my.telegram.org/apps](https://my.telegram.org/apps).
 - A persistent writable data directory.
@@ -63,13 +65,7 @@ DATABASE_PATH=data/timepulse.sqlite3
 SERVER_PORT=8000
 ```
 
-Then run:
-
-```bash
-python main.py
-```
-
-Load the local environment file into your shell before running the app:
+The `.env` file is not loaded automatically. Load it into your shell, then run the app:
 
 ```bash
 set -a
@@ -86,18 +82,18 @@ The one-click Bot-Hosting deployment link is:
 
 **[Deploy MHDLabs/TimePulse on Bot-Hosting](https://bot-hosting.net/deploy?source=github&repo=MHDLabs/TimePulse&branch=main&name=TimePulse)**
 
-> This link will deploy the Python implementation only after these source files have been pushed to the public `main` branch. Until then, the public repository may still contain documentation only. Follow `docs/DEPLOYMENT_CHECKLIST.md` before creating the deployment.
+> The Python implementation is on the public `main` branch. Follow `docs/DEPLOYMENT_CHECKLIST.md` before creating the deployment, and treat the deployment as unverified until the live checks there pass.
 
 In the deployment wizard:
 
 1. Select **Application** and **GitHub** as the source.
 2. Use `MHDLabs/TimePulse`, branch `main`, and enable automatic pull on restart.
-3. Select Python 3.14 (or another supported Python version 3.11+).
+3. Select Python 3.14 (or another Python version 3.11+; verify the pinned dependencies install on the selected runtime).
 4. Keep `main.py` as the entry file. The repository includes `requirements.txt` for dependency installation.
 5. Add the environment variables listed below as secrets where appropriate.
 6. Activate the public HTTPS domain, then set `PUBLIC_BASE_URL` to that exact base URL.
 7. Ensure the deployment has persistent storage for the `data/` directory.
-8. Start the app and inspect the console health/startup logs.
+8. Start the app and inspect the console startup logs, then check the public `/health` endpoint.
 
 The application listens on `0.0.0.0:$SERVER_PORT`. Bot-Hosting supplies `SERVER_PORT`; do not hard-code a port. Public TLS terminates at the platform Edge, which forwards HTTP to the application. The bot uses outbound long polling and does not need a separate inbound webhook port.
 
@@ -108,14 +104,14 @@ The application listens on `0.0.0.0:$SERVER_PORT`. Bot-Hosting supplies `SERVER_
 | `BOT_TOKEN` | Yes | Telegram Bot API token. |
 | `OWNER_TELEGRAM_ID` | Yes | Numeric Telegram user ID allowed to operate version 1. |
 | `API_ID` | Yes | Numeric Telegram MTProto API ID. |
-| `API_HASH` | Yes | Private Telegram MTProto API Hash. |
-| `SESSION_ENCRYPTION_KEY` | Yes | URL-safe Base64 encoding of exactly 32 random bytes. |
-| `SESSION_ENCRYPTION_KEY_ID` | Yes | Non-secret identifier for the active encryption key. |
-| `PUBLIC_BASE_URL` | Yes | Canonical public HTTPS origin; no path or trailing slash required. |
+| `API_HASH` | Yes | Private Telegram MTProto API Hash, exactly 32 hexadecimal characters. |
+| `SESSION_ENCRYPTION_KEY` | Yes | Canonical padded URL-safe Base64 encoding of exactly 32 random bytes. |
+| `SESSION_ENCRYPTION_KEY_ID` | Yes | Non-secret identifier for the active encryption key, up to 64 characters from `A-Za-z0-9._-`. |
+| `PUBLIC_BASE_URL` | Yes | Canonical public HTTPS origin only: no credentials, path, query or fragment, and no non-standard port. |
 | `DATABASE_PATH` | No | Defaults to `data/timepulse.sqlite3`. |
 | `SERVER_PORT` | Platform | Defaults to 8000 locally; Bot-Hosting supplies it automatically. |
-| `AUTH_LINK_TTL` | No | Defaults to 300 seconds; minimum 60. |
-| `AUTH_MAX_ATTEMPTS` | No | Defaults to 5 failed code/password attempts. |
+| `AUTH_LINK_TTL` | No | Defaults to 300 seconds; allowed range 60 to 1800. This is the deadline for the whole browser login flow, not only for opening the link. |
+| `AUTH_MAX_ATTEMPTS` | No | Defaults to 5 failed code/password attempts; allowed range 1 to 20. |
 | `LOG_LEVEL` | No | Defaults to `INFO`. |
 
 Never commit real secret values. Losing `SESSION_ENCRYPTION_KEY` makes persisted sessions unrecoverable. Keep an encrypted, access-controlled copy of the key separate from database backups.
@@ -131,7 +127,7 @@ pytest -q
 
 ## 🔒 Security notes
 
-A Telethon session grants account-level access, not just profile-edit permission. TimePulse never asks for login codes or two-step verification passwords in Telegram chat. It does not log phone numbers, codes, passwords or session strings. The database and backups remain sensitive even though session strings are encrypted. SQLite runs with WAL, a finite busy timeout, serialized operations and full synchronous commits; the data directory is created with restrictive permissions where the host permits it.
+A Telethon session grants account-level access, not just profile-edit permission. TimePulse never asks for login codes or two-step verification passwords in Telegram chat. It does not log phone numbers, codes, passwords or session strings. The database and backups remain sensitive even though session strings are encrypted. SQLite runs with WAL, a finite busy timeout, serialized operations and full synchronous commits; use a dedicated data directory, because the database parent directory and file are restricted to owner-only permissions where the host permits it.
 
 See [SECURITY.md](SECURITY.md), [the authentication design](docs/AUTHENTICATION.md), [the database design](docs/DATABASE.md) and [the hosting guide](docs/HOSTING.md).
 

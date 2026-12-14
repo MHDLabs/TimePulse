@@ -1,6 +1,6 @@
 # Production Deployment Checklist
 
-Use this checklist after the Python implementation has been pushed to the public `main` branch.
+The Python implementation is on the public `main` branch. Use this checklist to verify a real deployment; until the live checks pass, the deployment is not production-verified.
 
 ## 1. Verify the public repository
 
@@ -12,7 +12,7 @@ Before creating a Bot-Hosting deployment, open the public `main` branch and conf
 - `migrations/0001_initial.sql`;
 - `.env.example` and the current Python README files.
 
-Do not deploy while the public branch still points to the legacy JavaScript/Cloudflare Worker tree. The deployment wizard clones the selected branch as it exists on GitHub at creation time.
+The deployment wizard clones the selected branch as it exists on GitHub at creation time, so confirm the branch head is the commit you intend to deploy.
 
 ## 2. Create the deployment
 
@@ -20,7 +20,7 @@ Use the public GitHub deployment wizard:
 
 `https://bot-hosting.net/deploy?source=github&repo=MHDLabs/TimePulse&branch=main&name=TimePulse`
 
-Select Application, public GitHub repository, branch `main`, and Python 3.14 (or another supported Python version 3.11+). Keep `main.py` as the entry file and enable automatic pull on restart. Ensure `requirements.txt` is installed on startup.
+Select Application, public GitHub repository, branch `main`, and Python 3.14 (or another Python version 3.11+; the 3.14 runtime is not verified yet). Keep `main.py` as the entry file and enable automatic pull on restart. Ensure `requirements.txt` is installed on startup.
 
 ## 3. Configure environment values
 
@@ -87,7 +87,22 @@ python tools/backup_database.py --database data/timepulse.sqlite3 --destination 
 
 Backups contain encrypted MTProto session material and must be protected. The encryption key must not be stored in the same backup directory. Verify a restore procedure before relying on backups.
 
-## 7. Go-live gate
+Restore is manual: stop the process, replace the database file with the backup, remove stale `-wal` and `-shm` files, restrict permissions to the owner, keep the same `SESSION_ENCRYPTION_KEY` and key ID, then start and verify `/start` and `/status`. This drill has not been performed yet.
+
+## 7. Deployment readiness assessment
+
+Status at the last documentation reconciliation (isolated Python 3.12 environment, no real Telegram account, no hosting access):
+
+| Area | Status | Evidence |
+|---|---|---|
+| Repository correctness | Partially verified | Implementation and docs are on `main`; lint and format checks do not pass yet and no CI gates them. |
+| Unit-test coverage | Partially verified | 34 tests pass (configuration, database, migrations, encryption, client manager, time, regressions). Bot, web-auth, auth-service and scheduler layers have no dedicated tests. |
+| Integration-test coverage | Partially verified | Fresh-database migration, reopen, permissions, crypto roundtrip and a mocked full startup with a real local HTTP listener pass. |
+| Real Telegram behavior | Not verified | Bot polling, MTProto login, 2FA, profile update, FloodWait, session restore and remote logout have not run against a real account. |
+| Hosting configuration | Not verified | Bot-Hosting runtime, `SERVER_PORT` injection, Edge header forwarding, persistent storage and the Python 3.14 runtime have not been exercised. |
+| Production deployment | Not verified | No deployment has been created or observed. |
+
+## 8. Go-live gate
 
 Do not consider production readiness complete until all of the following have been demonstrated on the real deployment:
 
