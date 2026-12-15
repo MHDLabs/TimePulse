@@ -27,9 +27,10 @@ The current release uses one active encryption key. Automated key rotation is no
 
 ## Login protection
 
-- Owner-only Telegram access in version 1.
+- Registration is open to anyone who starts the bot in a private chat. The configured `OWNER_TELEGRAM_ID` is the single owner; every other registered user receives the `member` role.
 - Contact sharing must include the sender's own Telegram ID.
-- The authenticated MTProto account must match `OWNER_TELEGRAM_ID`.
+- The authenticated MTProto account identity must exactly match the requesting user's Telegram ID.
+- There are no invitations, user quotas or automatic suspension; open registration is an explicit limitation of the current release.
 - Login links use 256-bit random tokens and are stored only as SHA-256 hashes.
 - Tokens are single-use, short-lived and delivered in the URL fragment, never the query string.
 - The browser uses a separate hashed session token in a Secure, HttpOnly, SameSite=Strict, host-only cookie.

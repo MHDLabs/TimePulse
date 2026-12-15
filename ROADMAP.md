@@ -55,8 +55,8 @@ Checked items mean the code exists. Live multi-user operation on Wispbyte still 
 - [x] Bind the temporary HTTP server to `0.0.0.0`.
 - [x] Validate canonical Host, HTTPS forwarding and browser Origin.
 - [x] Add SQLite online backup utility with retention.
-- [ ] Install pinned dependencies in a clean Python 3.14 target runtime and run the full test suite there.
-- [ ] Clear the lint and format debt: `ruff check .` and `ruff format --check .` do not pass yet, and no CI gates them.
+- [x] Run the full test suite on Python 3.14 in CI (matrix with Python 3.12; [CI run #3](https://github.com/MHDLabs/TimePulse/actions/runs/49388299801) passed on both).
+- [ ] Clear the lint and format debt: `ruff check .` and `ruff format --check .` do not pass yet. CI gates the test suite, but it does not gate Ruff.
 - [ ] Add dedicated tests for the bot, web-auth, auth-service and scheduler layers.
 - [ ] Perform and document a database backup restore drill.
 - [ ] Configure deployment secrets, public HTTPS domain and persistent storage.

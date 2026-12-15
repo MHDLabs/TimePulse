@@ -17,7 +17,7 @@ The Telegram bot is the permanent control interface. A small, short-lived HTTPS 
 - Hosting-neutral HTTP listener using `SERVER_PORT` and `0.0.0.0`, with a verified Wispbyte deployment recipe.
 - Bundled `tzdata` so `Asia/Tehran` resolves even on hosts without a system timezone database.
 - Open registration through private `/start`; private-chat-only controls (`/start`, `/status`, `/cancel`) resolve every action against the sender's own TimePulse user ID. `/health` remains an unauthenticated process-liveness endpoint.
-- Core unit and database tests, plus targeted regression coverage for Unicode Telegram contact numbers and browser authentication state mapping. A complete test-suite pass on Python 3.14 is not claimed here.
+- Core unit and database tests, plus targeted regression coverage for Unicode Telegram contact numbers and browser authentication state mapping. CI runs the full test suite on Python 3.12 and 3.14 ([CI run #3](https://github.com/MHDLabs/TimePulse/actions/runs/49388299801) passed on both); live multi-user behavior is not yet verified.
 
 ## 🧱 Multi-user policy and limits
 
@@ -31,7 +31,7 @@ The Telegram bot is the permanent control interface. A small, short-lived HTTPS 
 
 ## 🛠 Requirements
 
-- Python 3.11 or newer (`requires-python = ">=3.11"`). The test suite has been exercised on Python 3.12. The live Wispbyte deployment started successfully on Python 3.14.10; this does not mean the full test suite was run on Python 3.14.
+- Python 3.11 or newer (`requires-python = ">=3.11"`). The full test suite passes in CI on Python 3.12 and 3.14, and the live Wispbyte deployment started successfully on Python 3.14.10.
 - A Telegram bot token from [@BotFather](https://t.me/BotFather).
 - Telegram API ID and API Hash from [my.telegram.org/apps](https://my.telegram.org/apps).
 - A persistent writable data directory.
