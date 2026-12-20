@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from datetime import datetime, timezone
 
 import pytest
@@ -10,7 +9,6 @@ import pytest
 import timepulse.scheduler as scheduler_module
 from timepulse.last_name_service import AccountNotReadyError
 from timepulse.scheduler import ServiceScheduler
-
 
 class FakeDatabase:
     def __init__(self, due=None, enabled=True):
