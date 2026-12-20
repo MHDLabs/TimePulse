@@ -57,8 +57,9 @@ Checked items mean the code exists. Live multi-user operation on Wispbyte still 
 - [x] Add SQLite online backup utility with retention.
 - [x] Run the full test suite on Python 3.14 in CI (matrix with Python 3.12; [CI run #3](https://github.com/MHDLabs/TimePulse/actions/runs/49388299801) passed on both).
 - [ ] Clear the lint and format debt: `ruff check .` and `ruff format --check .` do not pass yet. CI gates the test suite, but it does not gate Ruff.
-- [ ] Add dedicated tests for the bot, web-auth, auth-service and scheduler layers.
-- [ ] Perform and document a database backup restore drill.
+- [x] Add dedicated regression tests for bot access/menu contracts, browser authentication state transitions, web-auth HTTP boundaries, and scheduler success/failure paths.
+- [x] Add automated CI coverage for SQLite online backup, retention and restore compatibility.
+- [ ] Perform and document a real database backup/restore drill on the target hosting provider.
 - [ ] Configure deployment secrets, public HTTPS domain and persistent storage.
 - [ ] Complete real Telegram login, 2FA, Restart recovery and remote logout tests on the target host.
 - [x] Confirm the public GitHub `main` branch contains the implementation.
