@@ -37,14 +37,14 @@ The bot is the only permanent management interface. The browser page is availabl
 | `web_auth.py` | aiohttp routes, HTTPS/Host/Origin checks, browser page and secure cookie. |
 | `telegram_client.py` | Restore, own and close persistent Telethon clients. |
 | `security.py` | AES-256-GCM session envelope and token hashing. |
-| `database.py` | SQLite connection, migrations, transactions, atomic user registration and tenant-scoped persistence operations. |
+| `database.py` | SQLite connection, migrations, transactions, atomic user registration, owner admission policy and tenant-scoped persistence operations. |
 | `last_name_service.py` | One operation: set the connected account's last name to Tehran time. |
 | `scheduler.py` | Coordinate due service work without creating a loop per service. |
 | `time_utils.py` | Time-zone-aware formatting and minute-boundary calculations. |
 
 ## Dependency rules
 
-- Bot handlers call application/database methods; they do not issue SQL directly or construct Telethon clients.
+- Bot handlers call application/database methods; they do not issue SQL directly or construct Telethon clients. Owner-only commands and callbacks re-check the configured owner's active role before accessing administrative operations.
 - HTTP handlers call `AuthenticationService`; they do not query the database directly.
 - The authentication service owns temporary login clients until the account is verified and promoted to active. Once Telegram accepts sign-in, a recovery StringSession is encrypted and stored only under `revocation_pending` so a restart can safely revoke an unfinished login.
 - `TelegramClientManager` owns long-lived Telethon client lifetimes. Fully verified account clients live in the active pool; sessions awaiting remote logout live in a separate revocation-only pool and are never returned to service code. Per-account operation locks serialize profile updates, logout and revocation retries.
@@ -68,7 +68,9 @@ Stop the scheduler, stop the HTTP listener, clean up in-memory authentication fl
 
 ## Multi-user access policy
 
-Private `/start` performs atomic self-registration. `OWNER_TELEGRAM_ID` receives the single `owner` role; all other users receive `member`. Every bot command and callback resolves the sender's private Telegram ID to an active user row. The login flow requires the shared contact and final MTProto identity to match that same user ID. One connected Telegram account per TimePulse user is supported; Telegram account IDs are globally unique across users. Account and service operations are always scoped by internal `user_id`, and encrypted sessions are bound to both `user_id` and `account_id`.
+Private `/start` performs atomic self-registration subject to the owner-controlled registration switch and member capacity. `OWNER_TELEGRAM_ID` receives the single `owner` role; all other users receive `member`. Every bot command and callback resolves the sender's private Telegram ID to an active user row. The login flow requires the shared contact and final MTProto identity to match that same user ID. One connected Telegram account per TimePulse user is supported; Telegram account IDs are globally unique across users. Account and service operations are always scoped by internal `user_id`, and encrypted sessions are bound to both `user_id` and `account_id`.
+
+The owner can inspect a paginated member list and member account/service state, suspend or reactivate members, toggle public registration and set a maximum number of registered members. Suspension disables service rows and cancels pending challenges in one database transaction. The application then cancels matching in-memory authentication flows and disconnects any cached client without revoking the remote Telegram session or deleting its encrypted local envelope. A suspended user's account is excluded from active client restoration and scheduler queries. Reactivation preserves the account/session but leaves services paused until the member enables them again.
 
 ## Scheduler behavior
 
