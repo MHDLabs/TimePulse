@@ -1,86 +1,74 @@
 # TimePulse Roadmap
 
-Checked items mean the code exists. As reported by the owner on 20 December 2026, the second and third member accounts have connected successfully on the live Wispbyte deployment; separate Last Name activation and restart recovery checks for those accounts remain open.
+This roadmap separates the existing implementation from the smaller target scope. A checked item means it exists in the code or has the stated evidence; it does not mean every hosting integration is production-ready.
 
-## Phase 0: Documentation and architecture
+## Current implementation
 
-- [x] Remove the legacy JavaScript/Cloudflare implementation from the working tree while preserving Git history.
-- [x] Define the Python one-process runtime.
-- [x] Define the multi-user relational model with explicit user/account/service ownership.
-- [x] Define the authentication, session encryption and reverse-proxy security requirements.
-- [x] Document Bot-Hosting deployment expectations.
+- [x] Python single-process application with one asyncio event loop.
+- [x] aiogram Telegram bot with private-chat interactions and long polling.
+- [x] Telethon authentication with login code and optional two-step verification.
+- [x] Short-lived, single-use HTTPS browser sign-in flow.
+- [x] AES-256-GCM encryption for persisted Telethon StringSessions.
+- [x] SQLite/aiosqlite persistence, schema migrations and user/account ownership.
+- [x] Cooperative scheduler and Tehran-time Last Name service.
+- [x] Wispbyte deployment guide and a recorded live deployment.
+- [x] Owner reports successful live Telegram account connections for the second and third member users on Wispbyte (20 December 2026). Separate service activation and restart recovery for those member accounts remain unverified.
+- [x] Existing owner controls for member listing, suspension/reactivation, open registration and a configurable member cap are present in the current development history. They are not the target access model described below.
 
-## Phase 1: Python foundation
+## Target version: private access for up to five users
 
-- [x] Add Python entry point and package structure.
-- [x] Add centralized environment validation.
-- [x] Add SQLite connection management, WAL, foreign keys and serialized transactions.
-- [x] Add the initial schema migration and owner bootstrap.
-- [x] Add explicit owner/account/service relationships and repository-style database boundaries.
-- [x] Add AES-256-GCM session encryption and token hashing.
-- [x] Add tests for time formatting, configuration, encryption and schema ownership constraints.
-- [x] Run the test suite with all pinned dependencies installed in an isolated Python 3.12 environment (34 tests passing, including database and migration tests).
+- [ ] Require manual owner approval before a new user can connect an account or access bot features.
+- [ ] Create a pending access request when a person starts the bot in a private chat.
+- [ ] Notify the configured owner and provide simple approve/reject actions.
+- [ ] Allow only the configured owner to approve or reject requests.
+- [ ] Enforce a maximum of five approved regular users. Pending and rejected requests do not occupy a slot; the owner is not counted as a regular user.
+- [ ] Make approval capacity checks atomic so simultaneous approvals cannot exceed five.
+- [ ] Allow the owner to view approved users and revoke a user's access.
+- [ ] Remove the previous public-registration toggle and configurable member-limit commands from the target interface.
+- [ ] Keep all approved users on the same feature set. Do not add plans, tiers, subscriptions, payments or paid features.
 
-## Phase 2: Telegram bot
+## Target version: profile automation
 
-- [x] Integrate aiogram with long polling.
-- [x] Register users from private `/start` and resolve every handler against the sender's own user record.
-- [x] Implement `/start`, `/status`, `/cancel`, Contact Sharing and inline management controls.
-- [x] Keep bot handlers separate from authentication and service implementation.
+- [ ] Build a central profile engine that composes desired profile values before applying changes.
+- [ ] Add Daily Name with daily scheduling, user-selected Unicode styles and per-user timezone.
+- [ ] Add Daily Bio with user-managed entries and random or sequential rotation.
+- [ ] Add Bio Clock with selectable display styles and a conservative update interval.
+- [ ] Add built-in Themes for supported profile text.
+- [ ] Add per-user IANA timezone settings.
+- [ ] Prevent independent automations from overwriting one another.
+- [ ] Skip Telegram profile requests when the desired value already matches the current value.
+- [ ] Serialize profile updates per Telegram account and respect Telegram FloodWait responses.
 
-## Phase 3: Account authentication
+## Target version: restore and reports
 
-- [x] Add temporary Telethon in-memory clients.
-- [x] Request Telegram login codes without terminal interaction.
-- [x] Add requester-bound, single-use, short-lived browser links.
-- [x] Keep link and browser session tokens hashed in the database.
-- [x] Add the temporary aiohttp authentication page.
-- [x] Add login code and two-step verification handling.
-- [x] Verify the final Telegram account ID against the requesting user's stored Telegram ID.
-- [x] Encrypt persisted StringSessions and restore active clients after restart.
-- [x] Invalidate pending login flows on restart.
-- [x] Add remote logout confirmation and revocation-pending recovery state.
+- [ ] Capture the original profile values before the first automated change.
+- [ ] Track the last values applied by TimePulse.
+- [ ] Restore a field only when its current value still matches the last value applied by TimePulse, so manual user changes are not overwritten.
+- [ ] Provide user-scoped activity and error history.
+- [ ] Ensure one user cannot access another user's reports or profile snapshots.
 
-## Phase 4: Core and first service
+## Validation and release
 
-- [x] Add the service scheduler and wake-up signaling.
-- [x] Add the Last Name service using `Asia/Tehran` and ASCII `HH:MM` output.
-- [x] Skip profile changes when the existing last name already matches.
-- [x] Handle FloodWait with a service-specific cooldown.
-- [x] Add bot controls to enable, disable, inspect and disconnect.
+- [ ] Test pending, approved and blocked access states.
+- [ ] Test owner-only approval/rejection and rejection of unauthorized callbacks.
+- [ ] Test concurrent approvals at the five-user capacity boundary.
+- [ ] Test account ownership and cross-user isolation.
+- [ ] Test Daily Name, Daily Bio, Bio Clock, Themes and timezone behavior.
+- [ ] Test composed profile updates and per-account serialization.
+- [ ] Test FloodWait, temporary network errors and scheduler recovery after restart.
+- [ ] Test Restore against both unchanged automated values and subsequent manual profile edits.
+- [ ] Test user-scoped reports.
+- [ ] Verify Telegram sign-in, service updates and encrypted session recovery on the target host.
+- [ ] Complete a real database backup/restore drill on the target hosting provider.
 
-## Phase 5: Hosting and operations
+## Explicit non-goals
 
-- [x] Add Bot-Hosting-compatible `main.py`, `requirements.txt` and `SERVER_PORT` handling.
-- [x] Bind the temporary HTTP server to `0.0.0.0`.
-- [x] Validate canonical Host, HTTPS forwarding and browser Origin.
-- [x] Add SQLite online backup utility with retention.
-- [x] Run the full test suite on Python 3.14 in CI (matrix with Python 3.12; [CI run #3](https://github.com/MHDLabs/TimePulse/actions/runs/49388299801) passed on both).
-- [ ] Clear the lint and format debt: `ruff check .` and `ruff format --check .` do not pass yet. CI gates the test suite, but it does not gate Ruff.
-- [x] Add dedicated regression tests for bot access/menu contracts, browser authentication state transitions, web-auth HTTP boundaries, and scheduler success/failure paths.
-- [x] Add automated CI coverage for SQLite online backup, retention and restore compatibility.
-- [ ] Perform and document a real database backup/restore drill on the target hosting provider.
-- [ ] Configure deployment secrets, public HTTPS domain and persistent storage.
-- [ ] Complete real Telegram login, 2FA, Restart recovery and remote logout tests on the target host.
-- [x] Confirm the public GitHub `main` branch contains the implementation.
-- [x] Deploy from the public repository link and verify the initial owner deployment on Wispbyte.
-- [x] Confirm successful live Telegram account connection for the second and third member users on Wispbyte (owner-reported, 20 December 2026).
-- [ ] Verify Last Name activation and restart recovery independently for both member accounts.
+The initial product does not include:
+- CPU, RAM, disk, host or container resource monitoring;
+- resource alerts or automatic resource-based controls;
+- advanced administration dashboards or administrative analytics;
+- plan tiers, subscriptions, payments or paid feature gates;
+- invitations, public self-registration or configurable membership plans;
+- horizontal scaling or multiple application replicas.
 
-## Phase 6: Multi-user access
-
-- [x] Enable open self-registration through private `/start`.
-- [x] Preserve one configured owner and assign `member` role to new users.
-- [x] Bind contact sharing and final MTProto identity verification to the requesting user.
-- [x] Enforce one Telegram account per TimePulse user and unique Telegram account ownership.
-- [x] Add multi-user database isolation tests for accounts, services and scheduler queries.
-- [x] Add login identity-binding regression tests.
-- [x] Verify live Telegram account connections for the second and third member users on Wispbyte (owner-reported, 20 December 2026).
-- [ ] Verify Last Name service activation and restart recovery for those member accounts.
-- [x] Add owner-managed member listing, per-member details, suspension/reactivation, public registration control and a member capacity limit.
-- [ ] Add invitation/approval mode if required.
-- [ ] Revisit PostgreSQL before introducing multiple application processes or hosts.
-
-## Release gate
-
-TimePulse is not considered production-ready until every unchecked hosting/integration item above is complete. A successful import/build is not proof that Telegram authentication, public HTTPS, persistent storage or session recovery works on a live deployment.
+The initial target is a small, reliable private bot for up to five approved users, not a general-purpose SaaS platform.
