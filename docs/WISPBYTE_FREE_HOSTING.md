@@ -205,7 +205,8 @@ exec /usr/local/bin/python "$APP_DIR/main.py"
 [TimePulse] Version: <commit> <message>
 [TimePulse] Encryption key: VALID (32 bytes)
 [TimePulse] BOT_TOKEN: AVAILABLE
-Applied database migration 0001_initial.sql\nApplied database migration 0002_user_management.sql (after the owner-management update is deployed)
+Applied database migration 0001_initial.sql
+Applied database migration 0002_user_management.sql
 Temporary authentication HTTP server listening on port <PRIMARY_PORT>
 TimePulse started for configured owner record 1
 Start polling
@@ -238,11 +239,11 @@ https://YOUR-SUBDOMAIN.freesrv.com/health
 
 ## ۶. مدیریت کاربران توسط مالک (پس از انتشار نسخهٔ دارای Migration 0002)
 
-- \`/users\` فهرست صفحه‌بندی‌شدهٔ کاربران و وضعیت حساب/سرویس آن‌ها را نشان می‌دهد.
+- `/users` فهرست صفحه‌بندی‌شدهٔ کاربران و وضعیت حساب/سرویس آن‌ها را نشان می‌دهد.
 - با انتخاب هر عضو می‌توان او را تعلیق یا دوباره فعال کرد. تعلیق، سرویس‌ها را متوقف و کلاینت را از حافظه جدا می‌کند؛ سشن رمزنگاری‌شده حفظ می‌شود و خروج از تلگرام انجام نمی‌شود. پس از فعال‌سازی مجدد، خود کاربر باید سرویس را دوباره روشن کند.
-- دکمهٔ ثبت‌نام در صفحهٔ \`/users\` یا دستور \`/registration on|off\` ثبت‌نام عمومی را کنترل می‌کند.
-- \`/userlimit 25\` سقف اعضا را تعیین و \`/userlimit off\` محدودیت را برمی‌دارد. اعضای تعلیق‌شده همچنان در ظرفیت حساب می‌شوند؛ مالک در سهمیه نیست.
-- \`0002_user_management.sql\` به‌صورت خودکار هنگام Start اعمال می‌شود. پیش از Restart از دیتابیس و کلید Session نسخهٔ پشتیبان محافظت‌شده بگیر؛ کلید را جدا از بکاپ نگهدار.
+- دکمهٔ ثبت‌نام در صفحهٔ `/users` یا دستور `/registration on|off` ثبت‌نام عمومی را کنترل می‌کند.
+- `/userlimit 25` سقف اعضا را تعیین و `/userlimit off` محدودیت را برمی‌دارد. اعضای تعلیق‌شده همچنان در ظرفیت حساب می‌شوند؛ مالک در سهمیه نیست.
+- `0002_user_management.sql` به‌صورت خودکار هنگام Start اعمال می‌شود. پیش از Restart از دیتابیس و کلید Session نسخهٔ پشتیبان محافظت‌شده بگیر؛ کلید را جدا از بکاپ نگهدار.
 
 ## ۷. خطاهای مشاهده‌شده و راه‌حل
 
