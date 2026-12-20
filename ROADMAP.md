@@ -1,6 +1,6 @@
 # TimePulse Roadmap
 
-Checked items mean the code exists. Live multi-user operation on Wispbyte still requires the repository pull/restart and a real second-user login test.
+Checked items mean the code exists. As reported by the owner on 20 December 2026, the second and third member accounts have connected successfully on the live Wispbyte deployment; separate Last Name activation and restart recovery checks for those accounts remain open.
 
 ## Phase 0: Documentation and architecture
 
@@ -64,7 +64,8 @@ Checked items mean the code exists. Live multi-user operation on Wispbyte still 
 - [ ] Complete real Telegram login, 2FA, Restart recovery and remote logout tests on the target host.
 - [x] Confirm the public GitHub `main` branch contains the implementation.
 - [x] Deploy from the public repository link and verify the initial owner deployment on Wispbyte.
-- [ ] Pull the multi-user changes and restart Wispbyte; verify a second real user end-to-end.
+- [x] Confirm successful live Telegram account connection for the second and third member users on Wispbyte (owner-reported, 20 December 2026).
+- [ ] Verify Last Name activation and restart recovery independently for both member accounts.
 
 ## Phase 6: Multi-user access
 
@@ -74,8 +75,10 @@ Checked items mean the code exists. Live multi-user operation on Wispbyte still 
 - [x] Enforce one Telegram account per TimePulse user and unique Telegram account ownership.
 - [x] Add multi-user database isolation tests for accounts, services and scheduler queries.
 - [x] Add login identity-binding regression tests.
-- [ ] Verify a second real Telegram user login and service activation on the Wispbyte deployment.
-- [ ] Add invitation/approval mode, quotas, and owner user-management controls if required.
+- [x] Verify live Telegram account connections for the second and third member users on Wispbyte (owner-reported, 20 December 2026).
+- [ ] Verify Last Name service activation and restart recovery for those member accounts.
+- [x] Add owner-managed member listing, per-member details, suspension/reactivation, public registration control and a member capacity limit.
+- [ ] Add invitation/approval mode if required.
 - [ ] Revisit PostgreSQL before introducing multiple application processes or hosts.
 
 ## Release gate
