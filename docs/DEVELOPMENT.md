@@ -1,41 +1,43 @@
 # Development Guide
 
+## Product boundary
+
+TimePulse is a small private Telegram bot, not a general SaaS platform.
+
+The target product has:
+- one configured owner;
+- manual approval for every regular user;
+- a maximum of five approved regular users at one time;
+- the same feature access for every approved user;
+- Daily Name, Daily Bio, Bio Clock, Themes, Timezone, Restore and user-scoped Reports.
+
+The target product does not have:
+- plans, tiers, subscriptions, payments or paid features;
+- public self-registration;
+- configurable membership capacity or complex quota management;
+- CPU, RAM, disk or container resource monitoring;
+- resource alerts or an advanced administration dashboard;
+- horizontal scaling or multiple application replicas.
+
+The owner interface should stay limited to pending requests (approve/reject), the approved-user list and access revocation.
+
 ## Runtime and dependencies
 
-- Python 3.11 or newer targeted. CI runs the full test suite on Python 3.12 and 3.14. The documented Wispbyte deployment was verified on Python 3.14.10; this does not establish compatibility with every other hosting provider.
-- aiogram for Telegram Bot API long polling.
-- Telethon for MTProto.
-- aiohttp for the temporary browser authentication flow.
-- aiosqlite for asynchronous SQLite access.
-- cryptography for AES-256-GCM session encryption.
-- tzdata as a portable IANA timezone database fallback.
-- pytest and pytest-asyncio for tests.
+- Python 3.11 or newer is targeted.
+- CI runs the test suite on the Python versions configured in the workflow.
+- aiogram handles Telegram Bot API long polling.
+- Telethon handles MTProto account authentication and profile operations.
+- aiohttp serves the temporary browser authentication flow.
+- aiosqlite provides asynchronous SQLite access.
+- cryptography provides AES-256-GCM session encryption.
+- tzdata provides a portable IANA timezone database fallback.
+- pytest and pytest-asyncio are used by the test suite.
 
-Runtime versions are pinned in `requirements.txt`, which is the authoritative deployment dependency list. Test-only dependencies are in `requirements-dev.txt`. `pyproject.toml` holds project metadata (package version 0.1.0; "version 1" in the docs means the first-release scope) and test/lint configuration. The package is not pip-installable as-is; run it from the repository root with `main.py`.
-
-## Local setup
-
-```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements-dev.txt
-cp .env.example .env
-# Fill .env, then export it into this shell:
-set -a
-. ./.env
-set +a
-python main.py
-```
-
-For unit tests that do not require Telegram credentials:
-
-```bash
-pytest -q
-```
+requirements.txt is the deployment dependency list. Test-only dependencies are in requirements-dev.txt. pyproject.toml holds project metadata and test/lint configuration. Run the application from the repository root with main.py.
 
 ## Project layout
 
-```text
+~~~text
 TimePulse/
 ├── main.py
 ├── requirements.txt
@@ -43,8 +45,6 @@ TimePulse/
 ├── pyproject.toml
 ├── .env.example
 ├── migrations/
-│   ├── 0001_initial.sql
-│   └── 0002_user_management.sql
 ├── src/timepulse/
 │   ├── app.py
 │   ├── auth_service.py
@@ -59,28 +59,51 @@ TimePulse/
 │   └── web_auth.py
 ├── tests/
 ├── tools/
-│   └── backup_database.py
 └── docs/
-```
+~~~
 
-Add a module only when it has a real responsibility. Keep files cohesive, avoid circular imports and do not create placeholder modules for speculative features.
+The list above describes the current code layout. Add modules only when implementation gives them a real responsibility. Planned profile-engine, restore and reports components may be introduced when those features are implemented; do not create speculative placeholder modules.
 
 ## Code rules
 
-- One asyncio event loop and one application process.
-- One long-lived SQLite connection serialized through the database lock.
-- Every user-facing query that reads user-owned data takes an owner ID.
-- Never log secrets or raw authentication exception payloads.
-- Never create a Telethon `SQLiteSession` on disk; persistent sessions must pass through `StringSession` and the encryption boundary.
+- Use one asyncio event loop and one application process.
+- Use one persistent SQLite database file.
+- Every user-facing query that reads user-owned data takes the resolved user ID.
+- Every regular-user command, callback, account operation and automation requires approved access.
+- Every owner action re-checks OWNER_TELEGRAM_ID; never trust a button being visible as authorization.
+- Approval must atomically enforce the maximum of five approved regular users.
+- Do not let pending or blocked users authenticate, run jobs or read account data.
+- Keep access status separate from Telegram account/session lifecycle status.
+- Never log secrets, login codes, phone numbers, passwords or raw authentication exception payloads.
+- Never create a Telethon SQLiteSession on disk; persistent sessions must use StringSession and the encryption boundary.
 - Avoid network calls inside database transactions.
-- Do not block the event loop with synchronous file/database/network work.
+- Do not block the event loop with synchronous file, database or network work.
 - Keep Telegram bot handlers thin.
-- Keep service code independent of aiogram and aiohttp.
-- Use parameterized SQL.
-- Schedule normal service updates against the next Tehran minute boundary, not a fixed 60-second sleep from an arbitrary start time.
-- Add migrations rather than editing a migration already applied to a user's database.
-- Target coverage includes ownership, authentication state transitions, restart-time revocation recovery and scheduler failure paths. The suite covers configuration, database and migrations, registration policy, owner user controls, suspension behavior, encryption, Telegram client management, time utilities, bot access/menu contracts, browser authentication state transitions, web-auth HTTP boundaries, scheduler failure paths, and SQLite backup/restore. The owner reports successful live Telegram account connections for the second and third members on Wispbyte (20 December 2026); service activation and restart recovery for those member accounts still require separate confirmation.
+- Keep profile automation independent of aiogram and aiohttp.
+- All profile mutations go through one Profile Engine and are serialized per account.
+- Skip profile updates when the desired value already matches.
+- Respect Telegram FloodWait and use bounded retry/cooldown behavior.
+- Add a new migration rather than editing a migration that may already exist in a user's database.
+- Keep reports, snapshots, automation settings and account queries scoped to their owner.
+
+## Testing and verification
+
+GitHub Actions is the project's verification path. Do not treat documentation changes, successful imports or a successful commit as proof that the application works.
+
+The target CI suite should cover:
+- manual approval and owner-only authorization;
+- five-user capacity boundaries, including simultaneous approval attempts;
+- blocked/pending user denial across bot, authentication and scheduler entry points;
+- user/account ownership and isolation;
+- Daily Name, Daily Bio, Bio Clock, Themes and timezone calculations;
+- profile composition and per-account serialization;
+- FloodWait, temporary network errors and restart recovery;
+- Restore without overwriting manual profile changes;
+- user-scoped activity reports;
+- migrations from the current database schema.
+
+Live Telegram authentication, account profile updates and hosting persistence require separate integration evidence. Never claim these are verified based only on CI.
 
 ## Dependency updates
 
-Before updating a pinned dependency, review its stable release notes and supported Python versions. Update `requirements.txt`, run the full test suite, run `ruff check .` and `ruff format --check .` (neither passes yet; do not add new violations), and check the Bot-Hosting runtime compatibility. Do not adopt a prerelease dependency for production without an explicit compatibility test.
+Before updating a pinned dependency, review its stable release notes and supported Python versions. Update requirements.txt and use the repository's GitHub Actions workflows for verification. Do not adopt a prerelease dependency for production without an explicit compatibility check.
