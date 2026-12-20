@@ -78,7 +78,7 @@ Add a module only when it has a real responsibility. Keep files cohesive, avoid 
 - Use parameterized SQL.
 - Schedule normal service updates against the next Tehran minute boundary, not a fixed 60-second sleep from an arbitrary start time.
 - Add migrations rather than editing a migration already applied to a user's database.
-- Target coverage includes ownership, authentication state transitions, restart-time revocation recovery and scheduler failure paths. The suite covers configuration, database and migrations, encryption, Telegram client management, time utilities, bot access/menu contracts, browser authentication state transitions, web-auth HTTP boundaries, scheduler failure paths, and SQLite backup/restore. Real Telegram sign-in, provider-specific HTTPS behavior, and multi-user operation still require live deployment checks.
+- Target coverage includes ownership, authentication state transitions, restart-time revocation recovery and scheduler failure paths. The suite covers configuration, database and migrations, registration policy, owner user controls, suspension behavior, encryption, Telegram client management, time utilities, bot access/menu contracts, browser authentication state transitions, web-auth HTTP boundaries, scheduler failure paths, and SQLite backup/restore. The owner reports successful live Telegram account connections for the second and third members on Wispbyte (20 December 2026); service activation and restart recovery for those member accounts still require separate confirmation.
 
 ## Dependency updates
 
