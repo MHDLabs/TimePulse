@@ -160,3 +160,28 @@ def test_admin_user_keyboard_only_offers_member_state_transitions():
     assert "admin:status:29:suspended" in callback_data(active_member)
     assert "admin:status:30:active" in callback_data(suspended_member)
     assert not any(action.startswith("admin:status:") for action in callback_data(owner))
+
+
+
+@pytest.mark.asyncio
+async def test_only_active_owner_profile_passes_owner_authorization():
+    class FakeDatabase:
+        def __init__(self, users):
+            self.users = users
+
+        async def get_user_by_id(self, user_id):
+            return self.users.get(user_id)
+
+    bot = object.__new__(TimePulseBot)
+    bot.database = FakeDatabase(
+        {
+            1: {"id": 1, "role": "owner", "status": "active"},
+            2: {"id": 2, "role": "member", "status": "active"},
+            3: {"id": 3, "role": "owner", "status": "suspended"},
+        }
+    )
+
+    assert await bot._is_owner(1) is True
+    assert await bot._is_owner(2) is False
+    assert await bot._is_owner(3) is False
+    assert await bot._is_owner(999) is False
