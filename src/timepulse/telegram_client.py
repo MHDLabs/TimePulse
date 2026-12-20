@@ -117,11 +117,12 @@ class TelegramClientManager:
     async def ensure_connected(self, account_id: str) -> TelegramClient | None:
         """Reconnect an active account and verify its identity before use."""
         account = await self.database.get_account_by_id(account_id)
-        if (
-            not account
-            or account["status"] != "active"
-            or account.get("user_status") != "active"
-        ):
+        if not account or account["status"] != "active":
+            return None
+        if account.get("user_status") != "active":
+            client = self._clients.pop(account_id, None)
+            if client is not None:
+                await self.close_temporary(client)
             return None
 
         client = self._clients.get(account_id)
