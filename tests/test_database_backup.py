@@ -1,8 +1,9 @@
 """Tests for online SQLite backup, restore compatibility and retention."""
 
-from pathlib import Path
 
 import aiosqlite
+import os
+
 import pytest
 
 from timepulse.database import Database
@@ -54,8 +55,6 @@ async def test_backup_retention_keeps_newest_requested_number(tmp_path):
         path.write_text("old backup", encoding="utf-8")
         path.touch()
         old_time = 1_000 + index
-        import os
-
         os.utime(path, (old_time, old_time))
         old_paths.append(path)
 
@@ -77,7 +76,3 @@ async def test_backup_rejects_invalid_retention_and_missing_database(tmp_path):
 
     with pytest.raises(FileNotFoundError):
         await create_backup(source_path, tmp_path / "backups", keep=1)
-
-
-def test_backup_function_accepts_path_objects():
-    assert Path("data/timepulse.sqlite3") == Path("data") / "timepulse.sqlite3"
