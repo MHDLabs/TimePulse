@@ -193,10 +193,10 @@ class TimePulseBot:
         limit = settings["max_members"]
         limit_text = str(limit) if limit is not None else "نامحدود"
         text = (
-            "👥 مدیریت کاربران TimePulse\\n\\n"
-            f"اعضای ثبت‌شده: {await self.database.count_members()} / {limit_text}\\n"
-            f"ثبت‌نام عمومی: {'باز' if settings['registration_enabled'] else 'بسته'}\\n"
-            "کاربر موردنظر را برای مشاهده جزئیات انتخاب کن.\\n\\n"
+            "👥 مدیریت کاربران TimePulse\n\n"
+            f"اعضای ثبت‌شده: {await self.database.count_members()} / {limit_text}\n"
+            f"ثبت‌نام عمومی: {'باز' if settings['registration_enabled'] else 'بسته'}\n"
+            "کاربر موردنظر را برای مشاهده جزئیات انتخاب کن.\n\n"
             "برای تغییر ظرفیت: /userlimit 25 یا /userlimit off"
         )
         markup = admin_users_keyboard(
@@ -222,18 +222,18 @@ class TimePulseBot:
         role = "مالک" if user["role"] == "owner" else "عضو"
         status = "فعال" if user["status"] == "active" else "تعلیق‌شده"
         account_status = user["account_status"] or "متصل نیست"
-        service_status = (
-            "فعال" if user["service_enabled"] else "متوقف"
-            if user["service_enabled"] is not None else "ایجاد نشده"
-        )
+        if user["service_enabled"] is None:
+            service_status = "ایجاد نشده"
+        else:
+            service_status = "فعال" if user["service_enabled"] else "متوقف"
         text = (
-            "👤 جزئیات کاربر\\n\\n"
-            f"شناسه داخلی: {user['id']}\\n"
-            f"Telegram ID: {user['telegram_user_id']}\\n"
-            f"نقش: {role}\\n"
-            f"وضعیت: {status}\\n"
-            f"وضعیت حساب متصل: {account_status}\\n"
-            f"سرویس Last Name: {service_status}\\n"
+            "👤 جزئیات کاربر\n\n"
+            f"شناسه داخلی: {user['id']}\n"
+            f"Telegram ID: {user['telegram_user_id']}\n"
+            f"نقش: {role}\n"
+            f"وضعیت: {status}\n"
+            f"وضعیت حساب متصل: {account_status}\n"
+            f"سرویس Last Name: {service_status}\n"
             f"تاریخ ثبت‌نام (UTC): {user['created_at']}"
         )
         markup = admin_user_keyboard(user)
@@ -381,7 +381,7 @@ class TimePulseBot:
             settings = await self.database.get_platform_settings()
             state = "باز" if settings["registration_enabled"] else "بسته"
             await message.answer(
-                f"ثبت‌نام عمومی اکنون {state} است.\\n"
+                f"ثبت‌نام عمومی اکنون {state} است.\n"
                 "تغییر وضعیت: /registration on یا /registration off"
             )
 
@@ -399,7 +399,7 @@ class TimePulseBot:
                 settings = await self.database.get_platform_settings()
                 limit = settings["max_members"]
                 await message.answer(
-                    f"ظرفیت اعضا: {limit if limit is not None else 'نامحدود'}\\n"
+                    f"ظرفیت اعضا: {limit if limit is not None else 'نامحدود'}\n"
                     "روش استفاده: /userlimit 25 یا /userlimit off"
                 )
                 return
