@@ -1,6 +1,6 @@
 # Database Design
 
-This document describes the schema implemented by `migrations/0001_initial.sql` and the persistence methods in `src/timepulse/database.py`.
+This document describes the schema implemented by the versioned SQL migrations in `migrations/` and the persistence methods in `src/timepulse/database.py`.
 
 ## Goals
 
@@ -77,9 +77,19 @@ Each row belongs to a composite `(user_id, account_id)` reference.
 
 The login code, phone number, `phone_code_hash`, password, Telethon client and plaintext session never enter this table. A partial unique index permits one pending challenge per user. Challenge redemption is transactional and single-use.
 
+### `platform_settings`
+
+A singleton row stores owner-controlled admission policy:
+
+- `registration_enabled`: whether new member profiles may be created through private `/start` (defaults to enabled).
+- `max_members`: maximum number of registered member profiles, excluding the owner; `NULL` means unlimited.
+- `updated_at`: last policy change.
+
+The capacity counts suspended members as registered members. Lowering the cap below the current count does not delete or suspend existing profiles; it only blocks additional registrations. The configured owner can still access the bot when public registration is closed.
+
 ### `schema_migrations`
 
-Stores the monotonically increasing migration version, migration name and UTC application timestamp. Released migration files are immutable; future schema changes add a new migration.
+Stores the monotonically increasing migration version, migration name and UTC application timestamp. Released migration files are immutable; future schema changes add a new migration. `0002_user_management.sql` creates and seeds `platform_settings` without changing existing user, account, session or service rows.
 
 ## Ownership rules
 
@@ -87,6 +97,8 @@ Stores the monotonically increasing migration version, migration name and UTC ap
 - Every service instance references both the owner and account using a composite foreign key.
 - User-facing application queries require the resolved owner ID, even in the single-user release. A few internal lookups use the account UUID directly after ownership has been established.
 - The bot resolves the incoming private-chat actor to their own active `users.id`; only `/start` can create a new member profile. All commands and callbacks use that resolved user ID for account and service queries.
+- Owner management commands and callbacks re-check the active owner role. Database updates only permit `role='member'`, so the owner cannot suspend or reactivate themselves through member controls.
+- Suspending a member atomically changes their status, disables their services and cancels pending login challenges. The bot then cancels any in-memory login flow and disconnects the cached Telethon client without remotely logging out or deleting the encrypted session. Re-activation leaves services paused until the member explicitly enables them again.
 - Authentication verifies the contact owner and final MTProto identity against the same stored Telegram user ID. Session encryption binds ciphertext to both internal user ID and account ID.
 - The database owner bootstrap refuses implicit reassignment.
 

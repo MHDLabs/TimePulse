@@ -24,6 +24,20 @@ class DatabaseError(RuntimeError):
     """Raised when persisted state violates an application invariant."""
 
 
+class RegistrationClosedError(DatabaseError):
+    """Raised when public member registration is disabled."""
+
+    def __init__(self) -> None:
+        super().__init__("ثبت‌نام کاربران جدید در حال حاضر بسته است.")
+
+
+class MemberLimitReachedError(DatabaseError):
+    """Raised when the configured member capacity has been reached."""
+
+    def __init__(self) -> None:
+        super().__init__("ظرفیت ثبت‌نام TimePulse تکمیل شده است.")
+
+
 class Database:
     """Single-connection SQLite adapter for the single-process deployment."""
 
@@ -159,7 +173,7 @@ class Database:
             return int(cursor.lastrowid)
 
     async def get_or_create_user(self, telegram_user_id: int, owner_telegram_id: int) -> int:
-        """Register a Telegram user once, preserving the configured owner role."""
+        """Register a member atomically while enforcing owner-controlled admission."""
         if telegram_user_id <= 0:
             raise DatabaseError("Invalid Telegram user ID")
         role = "owner" if telegram_user_id == owner_telegram_id else "member"
@@ -176,12 +190,121 @@ class Database:
                 if row["role"] != role:
                     raise DatabaseError("Telegram user role conflicts with configured owner")
                 return int(row["id"])
+
+            if role == "member":
+                cursor = await conn.execute(
+                    "SELECT registration_enabled, max_members FROM platform_settings WHERE id = 1"
+                )
+                settings = await cursor.fetchone()
+                if not settings or not settings["registration_enabled"]:
+                    raise RegistrationClosedError()
+                if settings["max_members"] is not None:
+                    cursor = await conn.execute(
+                        "SELECT COUNT(*) AS total FROM users "
+                        "WHERE role = 'member' AND status != 'deleted'"
+                    )
+                    total = int((await cursor.fetchone())["total"])
+                    if total >= int(settings["max_members"]):
+                        raise MemberLimitReachedError()
+
             cursor = await conn.execute(
                 "INSERT INTO users(telegram_user_id, role, status, created_at, updated_at) "
                 "VALUES (?, ?, 'active', ?, ?)",
                 (telegram_user_id, role, now, now),
             )
             return int(cursor.lastrowid)
+
+    async def get_platform_settings(self) -> dict[str, Any]:
+        row = await self.fetch_one(
+            "SELECT registration_enabled, max_members, updated_at "
+            "FROM platform_settings WHERE id = 1"
+        )
+        if row is None:
+            raise DatabaseError("Platform settings row is missing")
+        row["registration_enabled"] = bool(row["registration_enabled"])
+        return row
+
+    async def set_registration_enabled(self, enabled: bool) -> None:
+        if not isinstance(enabled, bool):
+            raise ValueError("enabled must be a boolean")
+        async with self.transaction() as conn:
+            cursor = await conn.execute(
+                "UPDATE platform_settings SET registration_enabled = ?, updated_at = ? WHERE id = 1",
+                (int(enabled), utc_now()),
+            )
+            if cursor.rowcount != 1:
+                raise DatabaseError("Platform settings row is missing")
+
+    async def set_member_limit(self, limit: int | None) -> None:
+        if limit is not None and (isinstance(limit, bool) or not 1 <= limit <= 100000):
+            raise ValueError("member limit must be between 1 and 100000, or None")
+        async with self.transaction() as conn:
+            cursor = await conn.execute(
+                "UPDATE platform_settings SET max_members = ?, updated_at = ? WHERE id = 1",
+                (limit, utc_now()),
+            )
+            if cursor.rowcount != 1:
+                raise DatabaseError("Platform settings row is missing")
+
+    async def count_members(self) -> int:
+        row = await self.fetch_one(
+            "SELECT COUNT(*) AS total FROM users "
+            "WHERE role = 'member' AND status != 'deleted'"
+        )
+        return int(row["total"] if row else 0)
+
+    async def list_managed_users(self, limit: int = 8, offset: int = 0) -> list[dict[str, Any]]:
+        if not 1 <= limit <= 50 or offset < 0:
+            raise ValueError("Invalid user-list pagination")
+        return await self.fetch_all(
+            "SELECT u.id, u.telegram_user_id, u.role, u.status, u.created_at, "
+            "(SELECT a.status FROM telegram_accounts a WHERE a.user_id = u.id "
+            "AND a.status != 'revoked' ORDER BY a.created_at DESC LIMIT 1) AS account_status, "
+            "(SELECT s.enabled FROM service_instances s WHERE s.user_id = u.id "
+            "ORDER BY s.created_at DESC LIMIT 1) AS service_enabled "
+            "FROM users u WHERE u.status != 'deleted' "
+            "ORDER BY CASE WHEN u.role = 'owner' THEN 0 ELSE 1 END, u.created_at DESC, u.id DESC "
+            "LIMIT ? OFFSET ?",
+            (limit, offset),
+        )
+
+    async def get_managed_user(self, user_id: int) -> dict[str, Any] | None:
+        return await self.fetch_one(
+            "SELECT u.id, u.telegram_user_id, u.role, u.status, u.created_at, u.updated_at, "
+            "(SELECT a.status FROM telegram_accounts a WHERE a.user_id = u.id "
+            "AND a.status != 'revoked' ORDER BY a.created_at DESC LIMIT 1) AS account_status, "
+            "(SELECT s.enabled FROM service_instances s WHERE s.user_id = u.id "
+            "ORDER BY s.created_at DESC LIMIT 1) AS service_enabled, "
+            "(SELECT s.last_success_at FROM service_instances s WHERE s.user_id = u.id "
+            "ORDER BY s.created_at DESC LIMIT 1) AS last_success_at "
+            "FROM users u WHERE u.id = ? AND u.status != 'deleted'",
+            (user_id,),
+        )
+
+    async def set_managed_user_status(self, user_id: int, status: str) -> bool:
+        if status not in {"active", "suspended"}:
+            raise ValueError("Managed member status must be active or suspended")
+        now = utc_now()
+        async with self.transaction() as conn:
+            cursor = await conn.execute(
+                "UPDATE users SET status = ?, updated_at = ? "
+                "WHERE id = ? AND role = 'member' AND status != 'deleted'",
+                (status, now, user_id),
+            )
+            if cursor.rowcount != 1:
+                return False
+            if status == "suspended":
+                await conn.execute(
+                    "UPDATE service_instances SET enabled = 0, status = 'paused', "
+                    "next_run_at = NULL, updated_at = ? WHERE user_id = ?",
+                    (now, user_id),
+                )
+                await conn.execute(
+                    "UPDATE auth_challenges SET status = 'cancelled' "
+                    "WHERE user_id = ? AND status = 'pending'",
+                    (user_id,),
+                )
+            return True
 
     async def get_user_by_id(self, user_id: int) -> dict[str, Any] | None:
         return await self.fetch_one(
@@ -244,7 +367,8 @@ class Database:
 
     async def get_active_accounts(self) -> list[dict[str, Any]]:
         return await self.fetch_all(
-            "SELECT * FROM telegram_accounts WHERE status = 'active' AND session_ciphertext IS NOT NULL"
+            "SELECT a.* FROM telegram_accounts a JOIN users u ON u.id = a.user_id "
+            "WHERE a.status = 'active' AND a.session_ciphertext IS NOT NULL AND u.status = 'active'"
         )
 
     async def get_revocation_pending_accounts(self) -> list[dict[str, Any]]:
@@ -255,7 +379,9 @@ class Database:
 
     async def get_account_by_id(self, account_id: str) -> dict[str, Any] | None:
         return await self.fetch_one(
-            "SELECT * FROM telegram_accounts WHERE id = ? AND status != 'revoked'",
+            "SELECT a.*, u.status AS user_status FROM telegram_accounts a "
+            "JOIN users u ON u.id = a.user_id "
+            "WHERE a.id = ? AND a.status != 'revoked'",
             (account_id,),
         )
 
@@ -307,8 +433,9 @@ class Database:
                 "session_ciphertext = ?, session_key_id = ?, session_format_version = 1, "
                 "updated_at = ?, last_connected_at = ? "
                 "WHERE id = ? AND user_id = ? AND status = 'revocation_pending' "
-                "AND session_ciphertext = ? AND session_key_id = ?",
-                (telegram_user_id, ciphertext, key_id, now, now, account_id, user_id, ciphertext, key_id),
+                "AND session_ciphertext = ? AND session_key_id = ? "
+                "AND EXISTS (SELECT 1 FROM users WHERE id = ? AND status = 'active')",
+                (telegram_user_id, ciphertext, key_id, now, now, account_id, user_id, ciphertext, key_id, user_id),
             )
             if cursor.rowcount != 1:
                 raise DatabaseError("Pending account disappeared before authentication completed")
@@ -390,8 +517,9 @@ class Database:
         now = utc_now()
         async with self.transaction() as conn:
             cursor = await conn.execute(
-                "SELECT * FROM auth_challenges WHERE token_hash = ? AND status = 'pending' "
-                "AND browser_session_hash IS NULL AND expires_at > ?",
+                "SELECT c.* FROM auth_challenges c JOIN users u ON u.id = c.user_id "
+                "WHERE c.token_hash = ? AND c.status = 'pending' "
+                "AND c.browser_session_hash IS NULL AND c.expires_at > ? AND u.status = 'active'",
                 (token_hash, now),
             )
             row = await cursor.fetchone()
@@ -407,8 +535,9 @@ class Database:
     async def get_challenge_by_browser_hash(self, browser_hash: str) -> dict[str, Any] | None:
         now = utc_now()
         return await self.fetch_one(
-            "SELECT * FROM auth_challenges WHERE browser_session_hash = ? "
-            "AND status = 'pending' AND expires_at > ?",
+            "SELECT c.* FROM auth_challenges c JOIN users u ON u.id = c.user_id "
+            "WHERE c.browser_session_hash = ? AND c.status = 'pending' "
+            "AND c.expires_at > ? AND u.status = 'active'",
             (browser_hash, now),
         )
 
@@ -475,7 +604,9 @@ class Database:
 
     async def is_service_enabled(self, user_id: int, service_id: str) -> bool:
         row = await self.fetch_one(
-            "SELECT enabled FROM service_instances WHERE id = ? AND user_id = ?",
+            "SELECT s.enabled FROM service_instances s JOIN users u "
+            "ON u.id = s.user_id AND u.status = 'active' "
+            "WHERE s.id = ? AND s.user_id = ?",
             (service_id, user_id),
         )
         return bool(row and row["enabled"])
@@ -495,6 +626,7 @@ class Database:
             "SELECT s.*, a.telegram_user_id "
             "FROM service_instances s JOIN telegram_accounts a "
             "ON a.id = s.account_id AND a.user_id = s.user_id "
+            "JOIN users u ON u.id = s.user_id AND u.status = 'active' "
             "WHERE s.enabled = 1 AND a.status = 'active' "
             "AND (s.next_run_at IS NULL OR s.next_run_at <= ?)",
             (now,),

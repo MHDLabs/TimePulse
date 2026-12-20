@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-MIGRATION = Path(__file__).resolve().parents[1] / "migrations" / "0001_initial.sql"
+MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / "migrations"
 
 
 def create_schema() -> sqlite3.Connection:
@@ -15,8 +15,11 @@ def create_schema() -> sqlite3.Connection:
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     connection.execute("PRAGMA trusted_schema = OFF")
-    connection.executescript("BEGIN IMMEDIATE;\n" + MIGRATION.read_text(encoding="utf-8"))
-    connection.commit()
+    for migration in sorted(MIGRATIONS_DIR.glob("[0-9]*.sql")):
+        connection.executescript(
+            "BEGIN IMMEDIATE;\n" + migration.read_text(encoding="utf-8")
+        )
+        connection.commit()
     return connection
 
 
@@ -94,5 +97,31 @@ def test_pending_auth_challenge_is_unique_per_user_but_not_global() -> None:
             "INSERT INTO auth_challenges(id,user_id,account_id,token_hash,status,created_at,expires_at) "
             "VALUES ('duplicate',?,'account-a','hash-c','pending','now','9999')",
             (first_user,),
+        )
+    connection.close()
+
+
+
+def test_platform_settings_migration_defaults_to_open_unlimited_registration() -> None:
+    connection = create_schema()
+    settings = connection.execute(
+        "SELECT registration_enabled, max_members FROM platform_settings WHERE id = 1"
+    ).fetchone()
+
+    assert settings["registration_enabled"] == 1
+    assert settings["max_members"] is None
+    connection.close()
+
+
+def test_platform_settings_schema_rejects_invalid_capacity_and_multiple_rows() -> None:
+    connection = create_schema()
+    with pytest.raises(sqlite3.IntegrityError):
+        connection.execute(
+            "UPDATE platform_settings SET max_members = 0 WHERE id = 1"
+        )
+    with pytest.raises(sqlite3.IntegrityError):
+        connection.execute(
+            "INSERT INTO platform_settings(id, registration_enabled, max_members) "
+            "VALUES (2, 1, NULL)"
         )
     connection.close()

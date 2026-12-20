@@ -2,7 +2,7 @@
 
 ## Runtime and dependencies
 
-- Python 3.11 or newer targeted; verified on 3.12. Bot-Hosting offers Python 3.14, which is not verified yet; re-check platform runtimes before deployment.
+- Python 3.11 or newer targeted. CI runs the full test suite on Python 3.12 and 3.14. The documented Wispbyte deployment was verified on Python 3.14.10; this does not establish compatibility with every other hosting provider.
 - aiogram for Telegram Bot API long polling.
 - Telethon for MTProto.
 - aiohttp for the temporary browser authentication flow.
@@ -43,7 +43,8 @@ TimePulse/
 ├── pyproject.toml
 ├── .env.example
 ├── migrations/
-│   └── 0001_initial.sql
+│   ├── 0001_initial.sql
+│   └── 0002_user_management.sql
 ├── src/timepulse/
 │   ├── app.py
 │   ├── auth_service.py
@@ -78,7 +79,7 @@ Add a module only when it has a real responsibility. Keep files cohesive, avoid 
 - Use parameterized SQL.
 - Schedule normal service updates against the next Tehran minute boundary, not a fixed 60-second sleep from an arbitrary start time.
 - Add migrations rather than editing a migration already applied to a user's database.
-- Target coverage includes ownership, authentication state transitions, restart-time revocation recovery and scheduler failure paths. Current tests cover configuration, database, migrations, encryption, client-manager and time utilities; bot, web-auth, auth-service and scheduler tests are still missing.
+- Target coverage includes ownership, authentication state transitions, restart-time revocation recovery and scheduler failure paths. The suite covers configuration, database and migrations, registration policy, owner user controls, suspension behavior, encryption, Telegram client management, time utilities, bot access/menu contracts, browser authentication state transitions, web-auth HTTP boundaries, scheduler failure paths, and SQLite backup/restore. The owner reports successful live Telegram account connections for the second and third members on Wispbyte (20 December 2026); service activation and restart recovery for those member accounts still require separate confirmation.
 
 ## Dependency updates
 

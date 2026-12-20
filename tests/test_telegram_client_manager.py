@@ -20,6 +20,9 @@ class FakeDatabase:
     async def get_account_by_id(self, _account_id: str) -> dict:
         return self.account
 
+    async def get_account(self, _user_id: int) -> dict:
+        return self.account
+
     async def mark_account_revoked(self, _user_id: int, _account_id: str) -> None:
         self.revoked = True
         self.account["status"] = "revoked"
@@ -103,3 +106,19 @@ async def test_confirmed_remote_logout_erases_local_session_record() -> None:
     assert manager.get("account-1") is None
     assert "account-1" not in manager._revocation_clients
     assert revoke_client.disconnected is True
+
+
+
+@pytest.mark.asyncio
+async def test_suspending_user_disconnects_cached_client_without_revoking_session():
+    db = FakeDatabase(account(status="active"))
+    manager = TelegramClientManager(db, FakeCipher(), 1, "api-hash")
+    client = FakeClient()
+    manager._clients["account-1"] = client
+
+    await manager.disconnect_user(9)
+
+    assert manager.get("account-1") is None
+    assert client.disconnected is True
+    assert db.account["status"] == "active"
+    assert db.account["session_ciphertext"] == "encrypted-session"

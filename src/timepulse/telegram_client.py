@@ -119,6 +119,11 @@ class TelegramClientManager:
         account = await self.database.get_account_by_id(account_id)
         if not account or account["status"] != "active":
             return None
+        if account.get("user_status") != "active":
+            client = self._clients.pop(account_id, None)
+            if client is not None:
+                await self.close_temporary(client)
+            return None
 
         client = self._clients.get(account_id)
         if client is None:
@@ -167,6 +172,17 @@ class TelegramClientManager:
             else:
                 await self.close_temporary(client)
             raise
+
+    async def disconnect_user(self, user_id: int) -> None:
+        """Disconnect a suspended user's cached client without revoking its Telegram session."""
+        account = await self.database.get_account(user_id)
+        if not account or account["status"] != "active":
+            return
+        account_id = str(account["id"])
+        async with self.operation(account_id):
+            client = self._clients.pop(account_id, None)
+            if client is not None:
+                await self.close_temporary(client)
 
     async def logout(self, account_id: str) -> None:
         """Disable service use first, then confirm remote logout before erasing the session."""

@@ -19,7 +19,12 @@ from aiogram.types import (
 
 from timepulse.auth_service import AuthenticationError, AuthenticationService
 from timepulse.config import Settings
-from timepulse.database import Database, DatabaseError
+from timepulse.database import (
+    Database,
+    DatabaseError,
+    MemberLimitReachedError,
+    RegistrationClosedError,
+)
 from timepulse.scheduler import ServiceScheduler
 from timepulse.telegram_client import TelegramClientManager
 
@@ -27,7 +32,10 @@ LOGGER = logging.getLogger(__name__)
 
 
 def main_keyboard(
-    connected: bool, service_enabled: bool, revocation_pending: bool = False
+    connected: bool,
+    service_enabled: bool,
+    revocation_pending: bool = False,
+    is_owner: bool = False,
 ) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
     if revocation_pending:
@@ -47,7 +55,78 @@ def main_keyboard(
                 [InlineKeyboardButton(text="🚪 قطع اتصال حساب", callback_data="disconnect")],
             ]
         )
+    if is_owner:
+        rows.append([InlineKeyboardButton(text="👥 مدیریت کاربران", callback_data="admin:users:0")])
     rows.append([InlineKeyboardButton(text="ℹ️ راهنما", callback_data="help")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+
+def admin_users_keyboard(
+    users: list[dict],
+    offset: int,
+    total: int,
+    registration_enabled: bool,
+    page_size: int = 8,
+) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    for user in users:
+        status = "فعال" if user["status"] == "active" else "تعلیق‌شده"
+        role = "مالک" if user["role"] == "owner" else "عضو"
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"{role} · {user['telegram_user_id']} · {status}",
+                    callback_data=f"admin:user:{user['id']}",
+                )
+            ]
+        )
+
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text="🔒 بستن ثبت‌نام" if registration_enabled else "🔓 بازکردن ثبت‌نام",
+                callback_data="admin:registration:toggle",
+            )
+        ]
+    )
+    navigation: list[InlineKeyboardButton] = []
+    if offset > 0:
+        navigation.append(
+            InlineKeyboardButton(text="⬅️ قبلی", callback_data=f"admin:users:{max(0, offset-page_size)}")
+        )
+    if offset + page_size < total:
+        navigation.append(
+            InlineKeyboardButton(text="بعدی ➡️", callback_data=f"admin:users:{offset+page_size}")
+        )
+    if navigation:
+        rows.append(navigation)
+    rows.append([InlineKeyboardButton(text="↩️ بازگشت", callback_data="admin:close")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def admin_user_keyboard(user: dict) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    if user["role"] == "member":
+        if user["status"] == "active":
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        text="⛔ تعلیق کاربر",
+                        callback_data=f"admin:status:{user['id']}:suspended",
+                    )
+                ]
+            )
+        elif user["status"] == "suspended":
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        text="✅ فعال‌سازی مجدد",
+                        callback_data=f"admin:status:{user['id']}:active",
+                    )
+                ]
+            )
+    rows.append([InlineKeyboardButton(text="↩️ فهرست کاربران", callback_data="admin:users:0")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -96,9 +175,72 @@ class TimePulseBot:
                 )
                 return user_id
             return int(user["id"]) if user else None
+        except (RegistrationClosedError, MemberLimitReachedError):
+            raise
         except DatabaseError:
             LOGGER.warning("Rejected inactive or conflicting TimePulse user")
             return None
+
+    async def _is_owner(self, user_id: int) -> bool:
+        user = await self.database.get_user_by_id(user_id)
+        return bool(user and user["role"] == "owner" and user["status"] == "active")
+
+    async def _send_admin_users(self, message: Message, offset: int = 0, edit: bool = False) -> None:
+        page_size = 8
+        settings = await self.database.get_platform_settings()
+        total = await self.database.count_members() + 1
+        users = await self.database.list_managed_users(page_size, offset)
+        limit = settings["max_members"]
+        limit_text = str(limit) if limit is not None else "نامحدود"
+        text = (
+            "👥 مدیریت کاربران TimePulse\n\n"
+            f"اعضای ثبت‌شده: {await self.database.count_members()} / {limit_text}\n"
+            f"ثبت‌نام عمومی: {'باز' if settings['registration_enabled'] else 'بسته'}\n"
+            "کاربر موردنظر را برای مشاهده جزئیات انتخاب کن.\n\n"
+            "برای تغییر ظرفیت: /userlimit 25 یا /userlimit off"
+        )
+        markup = admin_users_keyboard(
+            users,
+            offset,
+            total,
+            settings["registration_enabled"],
+            page_size,
+        )
+        if edit:
+            await message.edit_text(text, reply_markup=markup)
+        else:
+            await message.answer(text, reply_markup=markup)
+
+    async def _send_admin_user_detail(self, message: Message, target_user_id: int, edit: bool = False) -> None:
+        user = await self.database.get_managed_user(target_user_id)
+        if not user:
+            if edit:
+                await message.edit_text("کاربر پیدا نشد یا حذف شده است.")
+            else:
+                await message.answer("کاربر پیدا نشد یا حذف شده است.")
+            return
+        role = "مالک" if user["role"] == "owner" else "عضو"
+        status = "فعال" if user["status"] == "active" else "تعلیق‌شده"
+        account_status = user["account_status"] or "متصل نیست"
+        if user["service_enabled"] is None:
+            service_status = "ایجاد نشده"
+        else:
+            service_status = "فعال" if user["service_enabled"] else "متوقف"
+        text = (
+            "👤 جزئیات کاربر\n\n"
+            f"شناسه داخلی: {user['id']}\n"
+            f"Telegram ID: {user['telegram_user_id']}\n"
+            f"نقش: {role}\n"
+            f"وضعیت: {status}\n"
+            f"وضعیت حساب متصل: {account_status}\n"
+            f"سرویس Last Name: {service_status}\n"
+            f"تاریخ ثبت‌نام (UTC): {user['created_at']}"
+        )
+        markup = admin_user_keyboard(user)
+        if edit:
+            await message.edit_text(text, reply_markup=markup)
+        else:
+            await message.answer(text, reply_markup=markup)
 
     async def _render_menu(self, user_id: int) -> tuple[InlineKeyboardMarkup, str]:
         account = await self.database.get_account(user_id)
@@ -113,7 +255,8 @@ class TimePulseBot:
         )
         if revocation_pending:
             text += "\n\n⚠️ خروج از حساب تلگرام هنوز از سمت سرور تأیید نشده است. برای تلاش مجدد روی دکمهٔ لغو دسترسی بزن."
-        return main_keyboard(connected, enabled, revocation_pending), text
+        is_owner = await self._is_owner(user_id)
+        return main_keyboard(connected, enabled, revocation_pending, is_owner), text
 
     def _register_handlers(self) -> None:
         @self.router.error()
@@ -127,7 +270,14 @@ class TimePulseBot:
             if message.chat.type != "private":
                 await message.answer("برای حفظ امنیت، TimePulse را فقط در گفت‌وگوی خصوصی ربات استفاده کن.")
                 return
-            user_id = await self._user_id(message, register=True)
+            try:
+                user_id = await self._user_id(message, register=True)
+            except RegistrationClosedError as exc:
+                await message.answer(f"🔒 {exc}")
+                return
+            except MemberLimitReachedError as exc:
+                await message.answer(f"⛔ {exc}")
+                return
             if user_id is None:
                 await message.answer("⛔ حساب کاربری TimePulse فعال نیست. اگر فکر می‌کنی اشتباهی رخ داده، با مدیر ربات تماس بگیر.")
                 return
@@ -199,6 +349,158 @@ class TimePulseBot:
                 disable_web_page_preview=True,
             )
             await self.auth.register_prompt(challenge_id, message.chat.id, prompt.message_id)
+
+
+        @self.router.message(Command("users"))
+        async def users_command(message: Message) -> None:
+            if message.chat.type != "private":
+                await message.answer("مدیریت کاربران فقط در گفت‌وگوی خصوصی مالک قابل استفاده است.")
+                return
+            user_id = await self._user_id(message)
+            if user_id is None or not await self._is_owner(user_id):
+                await message.answer("⛔ این دستور فقط برای مالک ربات است.")
+                return
+            await self._send_admin_users(message)
+
+        @self.router.message(Command("registration"))
+        async def registration_command(message: Message) -> None:
+            if message.chat.type != "private":
+                await message.answer("این دستور فقط در گفت‌وگوی خصوصی مالک قابل استفاده است.")
+                return
+            user_id = await self._user_id(message)
+            if user_id is None or not await self._is_owner(user_id):
+                await message.answer("⛔ این دستور فقط برای مالک ربات است.")
+                return
+            parts = (message.text or "").split(maxsplit=1)
+            if len(parts) == 2:
+                choice = parts[1].strip().lower()
+                if choice not in {"on", "off"}:
+                    await message.answer("روش استفاده: /registration on یا /registration off")
+                    return
+                await self.database.set_registration_enabled(choice == "on")
+            settings = await self.database.get_platform_settings()
+            state = "باز" if settings["registration_enabled"] else "بسته"
+            await message.answer(
+                f"ثبت‌نام عمومی اکنون {state} است.\n"
+                "تغییر وضعیت: /registration on یا /registration off"
+            )
+
+        @self.router.message(Command("userlimit"))
+        async def userlimit_command(message: Message) -> None:
+            if message.chat.type != "private":
+                await message.answer("این دستور فقط در گفت‌وگوی خصوصی مالک قابل استفاده است.")
+                return
+            user_id = await self._user_id(message)
+            if user_id is None or not await self._is_owner(user_id):
+                await message.answer("⛔ این دستور فقط برای مالک ربات است.")
+                return
+            parts = (message.text or "").split(maxsplit=1)
+            if len(parts) == 1:
+                settings = await self.database.get_platform_settings()
+                limit = settings["max_members"]
+                await message.answer(
+                    f"ظرفیت اعضا: {limit if limit is not None else 'نامحدود'}\n"
+                    "روش استفاده: /userlimit 25 یا /userlimit off"
+                )
+                return
+            raw_limit = parts[1].strip().lower()
+            if raw_limit in {"off", "unlimited"}:
+                limit = None
+            else:
+                try:
+                    limit = int(raw_limit)
+                    await self.database.set_member_limit(limit)
+                except (ValueError, TypeError):
+                    await message.answer("ظرفیت باید عددی بین ۱ تا ۱۰۰۰۰۰ یا off باشد.")
+                    return
+            if limit is None:
+                await self.database.set_member_limit(None)
+                await message.answer("✅ محدودیت تعداد اعضا برداشته شد.")
+            else:
+                await message.answer(f"✅ سقف اعضای ثبت‌نام‌شده روی {limit} تنظیم شد.")
+
+        @self.router.callback_query(F.data.startswith("admin:users:"))
+        async def admin_users_page(query: CallbackQuery) -> None:
+            user_id = await self._user_id(query)
+            if user_id is None or not await self._is_owner(user_id):
+                await query.answer("دسترسی فقط برای مالک ربات مجاز است.", show_alert=True)
+                return
+            try:
+                offset = int(query.data.rsplit(":", 1)[1])
+                if offset < 0:
+                    raise ValueError
+            except (ValueError, AttributeError):
+                await query.answer("صفحه معتبر نیست.", show_alert=True)
+                return
+            await self._send_admin_users(query.message, offset, edit=True)
+            await query.answer()
+
+        @self.router.callback_query(F.data.startswith("admin:user:"))
+        async def admin_user_detail(query: CallbackQuery) -> None:
+            user_id = await self._user_id(query)
+            if user_id is None or not await self._is_owner(user_id):
+                await query.answer("دسترسی فقط برای مالک ربات مجاز است.", show_alert=True)
+                return
+            try:
+                target_id = int(query.data.rsplit(":", 1)[1])
+            except (ValueError, AttributeError):
+                await query.answer("شناسه کاربر معتبر نیست.", show_alert=True)
+                return
+            await self._send_admin_user_detail(query.message, target_id, edit=True)
+            await query.answer()
+
+        @self.router.callback_query(F.data.startswith("admin:status:"))
+        async def admin_change_user_status(query: CallbackQuery) -> None:
+            owner_id = await self._user_id(query)
+            if owner_id is None or not await self._is_owner(owner_id):
+                await query.answer("دسترسی فقط برای مالک ربات مجاز است.", show_alert=True)
+                return
+            try:
+                _, _, raw_target, target_status = query.data.split(":")
+                target_id = int(raw_target)
+                if target_status not in {"active", "suspended"}:
+                    raise ValueError
+            except (ValueError, AttributeError):
+                await query.answer("درخواست تغییر وضعیت معتبر نیست.", show_alert=True)
+                return
+            changed = await self.database.set_managed_user_status(target_id, target_status)
+            if not changed:
+                await query.answer("کاربر پیدا نشد یا امکان تغییر وضعیت مالک وجود ندارد.", show_alert=True)
+                return
+            if target_status == "suspended":
+                try:
+                    await self.auth.cancel_for_user(target_id)
+                finally:
+                    await self.clients.disconnect_user(target_id)
+            self.scheduler.wake()
+            await self._send_admin_user_detail(query.message, target_id, edit=True)
+            await query.answer(
+                "کاربر تعلیق شد و سرویس‌هایش متوقف شدند."
+                if target_status == "suspended"
+                else "دسترسی کاربر دوباره فعال شد؛ سرویس‌ها برای فعال‌سازی نیاز به اقدام خود کاربر دارند."
+            )
+
+        @self.router.callback_query(F.data == "admin:registration:toggle")
+        async def admin_toggle_registration(query: CallbackQuery) -> None:
+            owner_id = await self._user_id(query)
+            if owner_id is None or not await self._is_owner(owner_id):
+                await query.answer("دسترسی فقط برای مالک ربات مجاز است.", show_alert=True)
+                return
+            settings = await self.database.get_platform_settings()
+            enabled = not settings["registration_enabled"]
+            await self.database.set_registration_enabled(enabled)
+            await self._send_admin_users(query.message, 0, edit=True)
+            await query.answer("ثبت‌نام عمومی باز شد." if enabled else "ثبت‌نام عمومی بسته شد.")
+
+        @self.router.callback_query(F.data == "admin:close")
+        async def admin_close(query: CallbackQuery) -> None:
+            owner_id = await self._user_id(query)
+            if owner_id is None or not await self._is_owner(owner_id):
+                await query.answer("دسترسی فقط برای مالک ربات مجاز است.", show_alert=True)
+                return
+            keyboard, text = await self._render_menu(owner_id)
+            await query.message.edit_text(text, reply_markup=keyboard)
+            await query.answer()
 
         @self.router.callback_query(F.data == "connect")
         async def connect_callback(query: CallbackQuery) -> None:

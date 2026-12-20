@@ -4,7 +4,7 @@
 
 The Telegram bot is the permanent control interface. A small, short-lived HTTPS page is used only to complete Telegram sign-in. Users, Telegram accounts, authentication challenges and service instances are scoped to their owner in the database.
 
-> **Live deployment status (14 December 2026):** TimePulse is running on the Wispbyte free Python hosting tier. Owner-only bot access, browser-based Telegram sign-in and the Last Name service have been exercised successfully on that deployment. See [the Wispbyte hosting guide](docs/WISPBYTE_FREE_HOSTING.md). This verifies the documented instance, not every Wispbyte node or other hosting provider.
+> **Live deployment status (20 December 2026):** TimePulse is running on the Wispbyte free Python hosting tier. The owner reports successful live Telegram account connections for the second and third member users, in addition to the initial owner account. This confirms member account sign-in on that instance; Last Name service activation for both additional members has not been separately confirmed. The owner-management controls in this development branch are not deployed to Wispbyte yet. See [the Wispbyte hosting guide](docs/WISPBYTE_FREE_HOSTING.md).
 
 ## ✨ What is implemented
 
@@ -16,8 +16,10 @@ The Telegram bot is the permanent control interface. A small, short-lived HTTPS 
 - A cooperative scheduler and a Tehran-time Last Name service.
 - Hosting-neutral HTTP listener using `SERVER_PORT` and `0.0.0.0`, with a verified Wispbyte deployment recipe.
 - Bundled `tzdata` so `Asia/Tehran` resolves even on hosts without a system timezone database.
-- Open registration through private `/start`; private-chat-only controls (`/start`, `/status`, `/cancel`) resolve every action against the sender's own TimePulse user ID. `/health` remains an unauthenticated process-liveness endpoint.
-- Core unit and database tests, plus targeted regression coverage for Unicode Telegram contact numbers and browser authentication state mapping. CI runs the full test suite on Python 3.12 and 3.14 ([CI run #3](https://github.com/MHDLabs/TimePulse/actions/runs/49388299801) passed on both); live multi-user behavior is not yet verified.
+- Open registration through private `/start`; private-chat-only controls resolve every action against the sender's own TimePulse user ID. `/health` remains an unauthenticated process-liveness endpoint.
+- Owner-only member management: paginated `/users` view, per-member account/service status, suspension and reactivation, public registration toggle, and a configurable member cap.
+- Owner commands: `/users`, `/registration on|off`, and `/userlimit 25|off`. Suspended users' services are stopped, pending login flows are cancelled, and their cached Telethon client is disconnected without revoking or deleting the encrypted session. Reactivation does not automatically restart services.
+- Expanded regression coverage for bot access, authentication transitions, HTTP boundaries, scheduler failures, user-management rules, migration behavior, and SQLite backup/restore. CI runs on Python 3.12 and 3.14.
 
 ## 🧱 Multi-user policy and limits
 
@@ -25,7 +27,7 @@ The Telegram bot is the permanent control interface. A small, short-lived HTTPS 
 - Each user can connect one Telegram account, and the final MTProto identity must exactly match that user's Telegram ID. A Telegram account cannot be linked to two TimePulse users.
 - Account sessions are encrypted with user/account-bound AES-GCM context; account, challenge and service queries are scoped to the owning user.
 - Each user's Last Name service is initially disabled and must be enabled independently from their bot menu.
-- The current implementation has open registration but no invitations, subscription tiers, quotas or self-service suspension. Wispbyte's free resources are finite, so this is not a promise of unlimited concurrent users.
+- The owner can close public registration or cap the total number of registered member profiles. Suspended members continue to count toward the cap; the owner is excluded. If the cap is lowered below the current count, existing users remain intact and only new registrations are blocked. Invitations and subscription tiers are not implemented. Wispbyte's free resources are finite, so this is not a promise of unlimited concurrent users.
 - Phone/code/2FA login state is memory-only and invalidated after restart. If Telegram has already accepted sign-in, an encrypted recovery session stays `revocation_pending` and startup attempts to revoke it; it is never activated without identity verification.
 - The app must run as one process against one local persistent SQLite file. Do not run multiple replicas against the same SQLite database.
 
