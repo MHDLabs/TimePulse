@@ -268,18 +268,21 @@ async def test_suspending_member_stops_services_and_cancels_pending_auth(databas
         "test-key",
     )
     assert await database.set_service_enabled(member_id, True) is True
+    pending_challenge_id, _ = await database.create_challenge(
+        member_id, account_id, "pending-after-connect", 300
+    )
 
     assert await database.set_managed_user_status(member_id, "suspended") is True
 
     user = await database.get_user_by_id(member_id)
     service = await database.get_service_state(member_id)
     challenge = await database.fetch_one(
-        "SELECT status FROM auth_challenges WHERE id = ?", (challenge_id,)
+        "SELECT status FROM auth_challenges WHERE id = ?", (pending_challenge_id,)
     )
     assert user["status"] == "suspended"
     assert service["enabled"] == 0
     assert service["status"] == "paused"
-    assert challenge["status"] == "completed"
+    assert challenge["status"] == "cancelled"
     assert await database.get_due_services("9999-12-31T23:59:59+00:00") == []
     assert await database.set_managed_user_status(owner_id, "suspended") is False
 
@@ -320,7 +323,8 @@ async def test_admin_user_listing_returns_operational_metadata_without_session_s
     assert detail["telegram_user_id"] == 444555666
     assert "session_ciphertext" not in detail
     assert await database.count_members() == 1
-    assert await database.get_managed_user(owner_id)["role"] == "owner"
+    owner = await database.get_managed_user(owner_id)
+    assert owner["role"] == "owner"
 
 
 @pytest.mark.asyncio
