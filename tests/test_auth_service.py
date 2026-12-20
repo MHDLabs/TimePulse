@@ -120,3 +120,189 @@ async def test_login_rejects_a_contact_owned_by_another_telegram_user():
             phone="+989121234567",
             chat_id=42,
         )
+
+
+
+@pytest.mark.asyncio
+async def test_browser_state_reports_only_the_current_login_step():
+    import time
+    from types import SimpleNamespace
+
+    from timepulse.auth_service import PendingLogin
+    from timepulse.security import token_hash
+
+    class FakeDatabase:
+        async def get_challenge_by_browser_hash(self, browser_hash):
+            assert browser_hash == token_hash("browser-cookie")
+            return {"id": "challenge-1"}
+
+    pending = PendingLogin(
+        challenge_id="challenge-1",
+        user_id=42,
+        account_id="account-42",
+        contact_user_id=987654321,
+        expected_telegram_user_id=987654321,
+        phone="+989121234567",
+        phone_code_hash="phone-code-hash",
+        client=object(),
+        expires_at=time.time() + 300,
+    )
+    service = AuthenticationService(
+        SimpleNamespace(auth_max_attempts=5),
+        FakeDatabase(),
+        cipher=None,
+        clients=None,
+        bot=None,
+    )
+    service._pending[pending.challenge_id] = pending
+
+    assert await service.browser_state("browser-cookie") == "code"
+
+    pending.stage = "password"
+    assert await service.browser_state("browser-cookie") == "password"
+
+    pending.stage = "finishing"
+    assert await service.browser_state("browser-cookie") == "finishing"
+
+
+@pytest.mark.asyncio
+async def test_expired_browser_state_is_not_resumed():
+    import time
+    from types import SimpleNamespace
+
+    from timepulse.auth_service import PendingLogin
+    from timepulse.security import token_hash
+
+    class FakeDatabase:
+        async def get_challenge_by_browser_hash(self, browser_hash):
+            assert browser_hash == token_hash("expired-cookie")
+            return {"id": "challenge-expired"}
+
+    pending = PendingLogin(
+        challenge_id="challenge-expired",
+        user_id=42,
+        account_id="account-42",
+        contact_user_id=987654321,
+        expected_telegram_user_id=987654321,
+        phone="+989121234567",
+        phone_code_hash="phone-code-hash",
+        client=object(),
+        expires_at=time.time() - 1,
+    )
+    service = AuthenticationService(
+        SimpleNamespace(auth_max_attempts=5),
+        FakeDatabase(),
+        cipher=None,
+        clients=None,
+        bot=None,
+    )
+    service._pending[pending.challenge_id] = pending
+
+    assert await service.browser_state("expired-cookie") is None
+
+
+@pytest.mark.asyncio
+async def test_submit_code_moves_to_password_step_when_telegram_requires_2fa(monkeypatch):
+    import time
+    from types import SimpleNamespace
+
+    import timepulse.auth_service as auth_module
+    from timepulse.auth_service import PendingLogin
+    from timepulse.security import token_hash
+
+    class PasswordRequired(Exception):
+        pass
+
+    class FakeDatabase:
+        async def get_challenge_by_browser_hash(self, browser_hash):
+            assert browser_hash == token_hash("browser-cookie")
+            return {"id": "challenge-2fa"}
+
+    class FakeClient:
+        def __init__(self):
+            self.sign_in_calls = []
+
+        async def sign_in(self, **kwargs):
+            self.sign_in_calls.append(kwargs)
+            raise PasswordRequired()
+
+    monkeypatch.setattr(auth_module, "SessionPasswordNeededError", PasswordRequired)
+    client = FakeClient()
+    pending = PendingLogin(
+        challenge_id="challenge-2fa",
+        user_id=42,
+        account_id="account-42",
+        contact_user_id=987654321,
+        expected_telegram_user_id=987654321,
+        phone="+989121234567",
+        phone_code_hash="phone-code-hash",
+        client=client,
+        expires_at=time.time() + 300,
+    )
+    service = AuthenticationService(
+        SimpleNamespace(auth_max_attempts=5),
+        FakeDatabase(),
+        cipher=None,
+        clients=None,
+        bot=None,
+    )
+    service._pending[pending.challenge_id] = pending
+
+    state, detail = await service.submit_code("browser-cookie", "1234")
+
+    assert (state, detail) == ("password_required", None)
+    assert pending.stage == "password"
+    assert pending.auth_attempt_in_progress is False
+    assert client.sign_in_calls == [
+        {
+            "phone": "+989121234567",
+            "code": "1234",
+            "phone_code_hash": "phone-code-hash",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_invalid_code_is_rejected_before_contacting_telegram():
+    import time
+    from types import SimpleNamespace
+
+    from timepulse.auth_service import PendingLogin
+    from timepulse.security import token_hash
+
+    class FakeDatabase:
+        async def get_challenge_by_browser_hash(self, browser_hash):
+            assert browser_hash == token_hash("browser-cookie")
+            return {"id": "challenge-code"}
+
+    class FakeClient:
+        called = False
+
+        async def sign_in(self, **kwargs):
+            self.called = True
+
+    client = FakeClient()
+    pending = PendingLogin(
+        challenge_id="challenge-code",
+        user_id=42,
+        account_id="account-42",
+        contact_user_id=987654321,
+        expected_telegram_user_id=987654321,
+        phone="+989121234567",
+        phone_code_hash="phone-code-hash",
+        client=client,
+        expires_at=time.time() + 300,
+    )
+    service = AuthenticationService(
+        SimpleNamespace(auth_max_attempts=5),
+        FakeDatabase(),
+        cipher=None,
+        clients=None,
+        bot=None,
+    )
+    service._pending[pending.challenge_id] = pending
+
+    with pytest.raises(AuthenticationError, match="۴ تا ۸ رقم"):
+        await service.submit_code("browser-cookie", "12ab")
+
+    assert client.called is False
