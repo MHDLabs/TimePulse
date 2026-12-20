@@ -43,7 +43,8 @@ TimePulse/
 ├── pyproject.toml
 ├── .env.example
 ├── migrations/
-│   └── 0001_initial.sql
+│   ├── 0001_initial.sql
+│   └── 0002_user_management.sql
 ├── src/timepulse/
 │   ├── app.py
 │   ├── auth_service.py
