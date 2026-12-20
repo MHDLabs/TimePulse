@@ -139,3 +139,24 @@ def test_contact_keyboard_requests_a_telegram_contact():
 
     button = keyboard.keyboard[0][0]
     assert button.request_contact is True
+
+
+
+def test_owner_main_menu_exposes_user_management_only_for_owner():
+    owner = main_keyboard(False, False, is_owner=True)
+    member = main_keyboard(False, False, is_owner=False)
+
+    assert "admin:users:0" in callback_data(owner)
+    assert "admin:users:0" not in callback_data(member)
+
+
+def test_admin_user_keyboard_only_offers_member_state_transitions():
+    from timepulse.bot import admin_user_keyboard
+
+    active_member = admin_user_keyboard({"id": 29, "role": "member", "status": "active"})
+    suspended_member = admin_user_keyboard({"id": 30, "role": "member", "status": "suspended"})
+    owner = admin_user_keyboard({"id": 1, "role": "owner", "status": "active"})
+
+    assert "admin:status:29:suspended" in callback_data(active_member)
+    assert "admin:status:30:active" in callback_data(suspended_member)
+    assert not any(action.startswith("admin:status:") for action in callback_data(owner))
