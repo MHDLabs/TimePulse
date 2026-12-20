@@ -362,3 +362,52 @@ async def test_reactivating_member_does_not_restart_their_service(database):
     service = await database.get_service_state(member_id)
     assert service["enabled"] == 0
     assert service["status"] == "paused"
+
+
+
+@pytest.mark.asyncio
+async def test_suspended_member_session_is_preserved_but_excluded_from_active_restore(database):
+    member_id = await database.get_or_create_user(444555666, 111222333)
+    account_id = await database.create_pending_account(member_id)
+    challenge_id, _ = await database.create_challenge(
+        member_id, account_id, "suspended-session", 300
+    )
+    await database.store_auth_recovery_session(
+        member_id, account_id, 444555666, "encrypted-member-session", "test-key"
+    )
+    await database.complete_authentication(
+        member_id,
+        account_id,
+        challenge_id,
+        444555666,
+        "encrypted-member-session",
+        "test-key",
+    )
+
+    assert await database.set_managed_user_status(member_id, "suspended") is True
+
+    assert await database.get_active_accounts() == []
+    stored = await database.get_account_by_id(account_id)
+    assert stored["status"] == "active"
+    assert stored["user_status"] == "suspended"
+    assert stored["session_ciphertext"] == "encrypted-member-session"
+
+
+@pytest.mark.asyncio
+async def test_suspended_member_cannot_redeem_or_resume_browser_authentication(database):
+    member_id = await database.get_or_create_user(444555666, 111222333)
+    account_id = await database.create_pending_account(member_id)
+    challenge_id, _ = await database.create_challenge(
+        member_id, account_id, "suspended-link-hash", 300
+    )
+
+    assert await database.set_managed_user_status(member_id, "suspended") is True
+
+    assert await database.redeem_challenge(
+        "suspended-link-hash", "browser-session-hash"
+    ) is None
+    assert await database.get_challenge_by_browser_hash("browser-session-hash") is None
+    row = await database.fetch_one(
+        "SELECT status FROM auth_challenges WHERE id = ?", (challenge_id,)
+    )
+    assert row["status"] == "cancelled"
