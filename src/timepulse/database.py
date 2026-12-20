@@ -367,7 +367,8 @@ class Database:
 
     async def get_active_accounts(self) -> list[dict[str, Any]]:
         return await self.fetch_all(
-            "SELECT * FROM telegram_accounts WHERE status = 'active' AND session_ciphertext IS NOT NULL"
+            "SELECT a.* FROM telegram_accounts a JOIN users u ON u.id = a.user_id "
+            "WHERE a.status = 'active' AND a.session_ciphertext IS NOT NULL AND u.status = 'active'"
         )
 
     async def get_revocation_pending_accounts(self) -> list[dict[str, Any]]:
@@ -378,7 +379,9 @@ class Database:
 
     async def get_account_by_id(self, account_id: str) -> dict[str, Any] | None:
         return await self.fetch_one(
-            "SELECT * FROM telegram_accounts WHERE id = ? AND status != 'revoked'",
+            "SELECT a.*, u.status AS user_status FROM telegram_accounts a "
+            "JOIN users u ON u.id = a.user_id "
+            "WHERE a.id = ? AND a.status != 'revoked'",
             (account_id,),
         )
 
