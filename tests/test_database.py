@@ -334,3 +334,31 @@ async def test_owner_cannot_be_suspended_and_invalid_member_status_is_rejected(d
     assert await database.set_managed_user_status(owner_id, "suspended") is False
     with pytest.raises(ValueError):
         await database.set_managed_user_status(owner_id, "deleted")
+
+
+
+@pytest.mark.asyncio
+async def test_reactivating_member_does_not_restart_their_service(database):
+    member_id = await database.get_or_create_user(444555666, 111222333)
+    account_id = await database.create_pending_account(member_id)
+    challenge_id, _ = await database.create_challenge(
+        member_id, account_id, "reactivation-challenge", 300
+    )
+    await database.store_auth_recovery_session(
+        member_id, account_id, 444555666, "member-ciphertext", "test-key"
+    )
+    await database.complete_authentication(
+        member_id,
+        account_id,
+        challenge_id,
+        444555666,
+        "member-ciphertext",
+        "test-key",
+    )
+    await database.set_service_enabled(member_id, True)
+    await database.set_managed_user_status(member_id, "suspended")
+
+    assert await database.set_managed_user_status(member_id, "active") is True
+    service = await database.get_service_state(member_id)
+    assert service["enabled"] == 0
+    assert service["status"] == "paused"
