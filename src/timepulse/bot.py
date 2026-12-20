@@ -468,8 +468,10 @@ class TimePulseBot:
                 await query.answer("کاربر پیدا نشد یا امکان تغییر وضعیت مالک وجود ندارد.", show_alert=True)
                 return
             if target_status == "suspended":
-                await self.auth.cancel_for_user(target_id)
-                await self.clients.disconnect_user(target_id)
+                try:
+                    await self.auth.cancel_for_user(target_id)
+                finally:
+                    await self.clients.disconnect_user(target_id)
             self.scheduler.wake()
             await self._send_admin_user_detail(query.message, target_id, edit=True)
             await query.answer(
