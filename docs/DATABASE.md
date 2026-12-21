@@ -1,113 +1,147 @@
 # Database Design
 
-This document describes the schema implemented by the versioned SQL migrations in `migrations/` and the persistence methods in `src/timepulse/database.py`.
+This document describes the existing SQLite ownership model and the small additions required for the private, manually approved five-user target.
 
 ## Goals
 
-- Any Telegram user can self-register by starting the bot in a private chat; `OWNER_TELEGRAM_ID` remains the single configured owner and all other users are `member`.
-- Every user currently owns at most one active/pending Telegram account; the schema and repository enforce ownership through `user_id` and composite foreign keys.
-- Each service instance belongs to exactly one user and one Telegram account.
-- MTProto session material is persisted only as authenticated ciphertext.
-- Schema changes are migration-based and never silently applied by ad-hoc table edits.
+- One configured owner manually approves regular users.
+- A person who starts the bot becomes pending, not automatically authorized.
+- At most five regular users can be approved at the same time. The owner is not counted as a regular user.
+- Every approved user has the same feature access.
+- Every Telegram account, automation, snapshot and report belongs to one TimePulse user.
+- Session material is persisted only as authenticated ciphertext.
+- Schema changes are migration-based. Released migrations are immutable.
 
 ## SQLite policy
 
 Use SQLite with aiosqlite for one application process and one persistent local database file.
 
-- Foreign-key enforcement is enabled on the application connection.
-- WAL mode is enabled for concurrent reads and controlled writes.
-- A finite `busy_timeout` is configured.
-- `synchronous=FULL` is used because account-session commits are security-critical.
-- WAL autocheckpointing and a controlled checkpoint on shutdown limit journal growth.
-- The database parent directory and file are restricted to owner-only permissions where supported by the host filesystem. Use a dedicated data directory; pointing `DATABASE_PATH` at a shared directory restricts that directory.
-- Database access is serialized through one asyncio lock around transactions and reads.
-- Write transactions use `BEGIN IMMEDIATE` and remain short.
-- SQL parameters are bound, never interpolated from user input.
-- Online backup uses SQLite's backup API.
+- Enable foreign-key enforcement.
+- Enable WAL mode for concurrent reads and controlled writes.
+- Configure a finite busy timeout.
+- Use synchronous=FULL for security-critical account-session commits.
+- Use WAL autocheckpointing and a controlled checkpoint on shutdown.
+- Restrict the database directory and file to owner-only permissions where supported.
+- Serialize database operations through the application database lock.
+- Keep write transactions short and use bound SQL parameters.
+- Use SQLite's online backup API for consistent backups.
 
-Do not share one SQLite file between application replicas or network-mounted multi-host processes. Move to PostgreSQL before that deployment model is introduced.
+Do not share one SQLite file between application replicas or network-mounted multi-host processes. Horizontal scaling is outside the initial five-user scope.
 
 ## Tables
 
-### `users`
+### users
 
-One row represents an identity allowed to use the TimePulse bot.
+One row represents a person who has interacted with the bot.
 
-- `id`: internal integer primary key.
-- `telegram_user_id`: unique numeric Telegram ID.
-- `role`: `owner` or `member`.
-- `status`: `active`, `suspended` or `deleted`.
-- `created_at`, `updated_at`: UTC ISO-8601 timestamps.
+Existing fields:
+- id: internal integer primary key.
+- telegram_user_id: unique numeric Telegram ID.
+- role: owner or member.
+- status: existing account lifecycle status; keep separate from approval access.
+- created_at and updated_at: UTC timestamps.
 
-A partial unique index allows at most one non-deleted owner. Startup bootstraps the configured `OWNER_TELEGRAM_ID`. On private `/start`, `get_or_create_user` atomically inserts a member row or returns the existing active profile. Suspended/deleted profiles are not silently reactivated, and a role conflict is rejected.
+Target addition:
+- access_status: pending, approved or blocked.
 
-### `telegram_accounts`
+The configured owner is bootstrapped as the owner and is always authorized to use the owner interface. New regular users are created with access_status=pending. Only the configured owner can change a member to approved or blocked.
 
-- `id`: internal UUID string.
-- `user_id`: owning TimePulse user.
-- `telegram_user_id`: Telegram identity bound to the account. It is null before login and after revocation. During the short `revocation_pending` recovery stage it contains the requesting user's expected Telegram ID, not a claim that the remote identity has already been verified; `active` is written only after an exact MTProto identity check.
-- `status`: `pending_auth`, `active`, `reauth_required`, `revocation_pending` or `revoked`.
-- `session_ciphertext`: versioned AES-GCM envelope, never plaintext. A session may temporarily be stored while the row is `revocation_pending` immediately after Telegram sign-in and before identity verification; it is promoted to `active` only after verification.
-- `session_key_id`, `session_format_version`: encryption metadata.
+The access_status field must be separate from the existing lifecycle status so blocking bot access does not confuse user access with Telegram account/session lifecycle. All bot handlers, callbacks, account operations and automation jobs must require access_status=approved for regular users.
+
+For the rollout, existing non-owner members must not bypass the new approval rule. The migration/rollout must place them in pending until the owner explicitly approves them. The owner remains approved.
+
+### telegram_accounts
+
+Each connected Telegram account belongs to one TimePulse user.
+
+- id: internal UUID string.
+- user_id: owning TimePulse user.
+- telegram_user_id: verified Telegram identity.
+- status: pending_auth, active, reauth_required, revocation_pending or revoked.
+- session_ciphertext: versioned AES-GCM envelope; never plaintext.
+- session_key_id and session_format_version: encryption metadata.
 - timestamps for creation, update and last successful connection.
 
-A unique Telegram ID prevents one Telegram account from accidentally being linked to two TimePulse users. `(user_id, id)` is unique to support composite ownership foreign keys.
+A unique Telegram ID prevents one Telegram account from being linked to multiple TimePulse users. Composite ownership references keep account and service ownership consistent.
 
-The initial application policy permits one active account for the single owner. The schema does not assume that future users will have the same account limit.
+The existing one-account-per-TimePulse-user behavior remains sufficient for the initial product.
 
-### `service_instances`
+### service_instances and automation settings
 
-Each row belongs to a composite `(user_id, account_id)` reference.
+Each service instance belongs to one user and one Telegram account.
 
-- `service_key`: stable implementation identifier, currently `last_name_clock`.
-- `enabled`: explicit on/off flag.
-- `status`: `stopped`, `running`, `paused` or `error`.
-- `config_json`: reserved for future service settings; currently always `{}` and never credentials.
-- `last_run_at`, `last_success_at`, `next_run_at`.
-- `last_error_code`: sanitized stable code, not an exception traceback.
+The current schema stores service key, enabled flag, state, JSON configuration and execution timestamps. The next profile automation work can extend this model with per-user settings for Daily Name, Daily Bio and Bio Clock. Keep configuration as validated data, never executable code or credentials.
 
-`(account_id, service_key)` is unique. The service display name and implementation remain in Python code.
+The Profile Engine is the only component allowed to apply composed profile changes. Automation records must be scoped by user and account.
 
-### `auth_challenges`
+### auth_challenges
 
-- challenge UUID, user and pending-account ownership;
+Stores only authentication metadata:
+- challenge UUID and user/account ownership;
 - SHA-256 hash of the high-entropy browser-link token;
-- optional SHA-256 hash of the browser-session token;
-- state, attempt count, created/expiry/redeemed/completed timestamps.
+- optional hash of the browser-session token;
+- state, attempt count and timestamps.
 
-The login code, phone number, `phone_code_hash`, password, Telethon client and plaintext session never enter this table. A partial unique index permits one pending challenge per user. Challenge redemption is transactional and single-use.
+Phone number, login code, phone_code_hash, password, temporary Telethon client and plaintext StringSession must not be stored in this table.
 
-### `platform_settings`
+### profile_snapshots
 
-A singleton row stores owner-controlled admission policy:
+Target table for safe Restore:
+- user_id and account_id;
+- original first name, last name and Bio captured before the first automated change;
+- last values applied by TimePulse;
+- timestamps and snapshot version.
 
-- `registration_enabled`: whether new member profiles may be created through private `/start` (defaults to enabled).
-- `max_members`: maximum number of registered member profiles, excluding the owner; `NULL` means unlimited.
-- `updated_at`: last policy change.
+Restore reads the current Telegram profile and restores a field only if its current value still matches the last value applied by TimePulse. If the user manually changed that field, leave it unchanged.
 
-The capacity counts suspended members as registered members. Lowering the cap below the current count does not delete or suspend existing profiles; it only blocks additional registrations. The configured owner can still access the bot when public registration is closed.
+### profile_activity
 
-### `schema_migrations`
+Target table for user-scoped Reports:
+- user_id and account_id;
+- feature/action identifier;
+- sanitized result and error code;
+- execution timestamp.
 
-Stores the monotonically increasing migration version, migration name and UTC application timestamp. Released migration files are immutable; future schema changes add a new migration. `0002_user_management.sql` creates and seeds `platform_settings` without changing existing user, account, session or service rows.
+A user can read only their own activity. Do not store login credentials, raw session material or sensitive exception payloads.
+
+### schema_migrations
+
+Stores migration version, migration name and UTC application timestamp. Never edit a migration that may already have been applied. Add a new migration for the approval-state changes and profile automation schema.
+
+## Approval and capacity rules
+
+- A private /start creates or resolves a pending member record.
+- A pending member cannot connect an account, access settings or start automation.
+- Only the configured owner may approve or reject a request.
+- Before approval, count regular users whose access_status is approved.
+- The limit is five approved regular users. The owner is excluded.
+- The count and state change must happen in one write transaction so two simultaneous approvals cannot exceed the limit.
+- Pending and blocked users do not occupy a slot.
+- Blocking a user frees the slot. Keep their encrypted session and data unless the owner explicitly requests account disconnection through a separate supported flow.
+- Re-approval does not automatically restart paused automation; the user can enable it again.
+- Do not expose registration toggles, configurable member caps, subscription tiers or plan tables in the target product.
+
+The existing platform_settings table from the earlier registration-cap implementation may remain in an already migrated database for compatibility, but the target approval flow does not use it to configure capacity. The initial maximum is a simple application constant of five.
 
 ## Ownership rules
 
-- Every account is owned by one `users.id`.
-- Every service instance references both the owner and account using a composite foreign key.
-- User-facing application queries require the resolved owner ID, even in the single-user release. A few internal lookups use the account UUID directly after ownership has been established.
-- The bot resolves the incoming private-chat actor to their own active `users.id`; only `/start` can create a new member profile. All commands and callbacks use that resolved user ID for account and service queries.
-- Owner management commands and callbacks re-check the active owner role. Database updates only permit `role='member'`, so the owner cannot suspend or reactivate themselves through member controls.
-- Suspending a member atomically changes their status, disables their services and cancels pending login challenges. The bot then cancels any in-memory login flow and disconnects the cached Telethon client without remotely logging out or deleting the encrypted session. Re-activation leaves services paused until the member explicitly enables them again.
-- Authentication verifies the contact owner and final MTProto identity against the same stored Telegram user ID. Session encryption binds ciphertext to both internal user ID and account ID.
-- The database owner bootstrap refuses implicit reassignment.
+- Every account belongs to one users.id.
+- Every service, automation, snapshot and activity record references both the owner and account.
+- User-facing queries require the resolved user ID.
+- Only approved users can access their account, automations, snapshots or reports.
+- Owner approval callbacks verify the configured owner identity on every action.
+- Authentication verifies the shared contact and final MTProto identity against the same stored Telegram user ID.
+- Session encryption binds ciphertext to both internal user ID and account ID.
+- The owner bootstrap must refuse implicit reassignment.
 
 ## Authentication and restart behavior
 
-Phone number, `phone_code_hash`, temporary Telethon client, login code and 2FA password remain in memory only. On startup, pending challenges are cancelled and unauthenticated pending-account rows are deleted. If Telegram had already accepted sign-in, the account row retains only an encrypted recovery session in `revocation_pending`; startup attempts to revoke it and clears it only after remote logout is confirmed or Telegram reports that it is no longer authorized. The owner requests a new link after cleanup.
+Phone number, phone_code_hash, temporary Telethon client, login code and 2FA password remain in memory only. Pending login challenges do not survive restart. If Telegram has accepted sign-in but identity verification has not completed, keep only an encrypted recovery session in revocation_pending and attempt safe remote cleanup on startup.
+
+Restore active Telegram sessions only for users whose access is approved. A blocked or pending user must not regain bot or automation access through session restoration.
 
 ## Backups
 
-The database stores encrypted account sessions and remains sensitive. Use SQLite's online backup API or a controlled shutdown/checkpoint, not a naive copy of only the main `.sqlite3` file during writes. Keep the session encryption key separate from the database and its backups. Losing that key makes saved sessions unrecoverable.
+The database stores encrypted account sessions and remains sensitive. Use SQLite's online backup API or a controlled shutdown/checkpoint, not a naive copy of only the main database file during writes. Keep the session encryption key separate from the database and its backups. Losing that key makes saved sessions unrecoverable.
 
-Restoring a backup is a manual operator procedure, not an application feature: stop the process, replace the database file with the backup (removing stale `-wal` and `-shm` files), restrict permissions to the owner, keep the same `SESSION_ENCRYPTION_KEY` and key ID, then start and verify `/start` and `/status`. A restore drill has not been performed yet.
+A database restore is an operator procedure. Keep the matching encryption key and key ID. A restore drill must be completed on the actual hosting provider before relying on backups.
