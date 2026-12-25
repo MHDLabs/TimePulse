@@ -74,6 +74,20 @@ The current schema stores service key, enabled flag, state, JSON configuration a
 
 The Profile Engine is the only component allowed to apply composed profile changes. Automation records must be scoped by user and account.
 
+### Photo Grid drafts and tiles (planned)
+
+The future Photo Grid schema must keep each draft and publishing job scoped to both user_id and account_id, with composite ownership constraints matching the existing account model. The conceptual records are:
+
+- **photo_grid_drafts:** draft ID, user/account ownership, grid columns and rows, tile count, state, creation/expiry timestamps, and replacement mode.
+- **photo_grid_tiles:** draft ID, tile ordinal and filename, private file reference, content hash, Telegram random_id, returned Story ID, publication state, Story expiry, and profile-pinning verification state.
+- **photo_grid_jobs** (or equivalent durable job state): operation type (publish_replace or delete_all), current stage, previous Story IDs targeted for replacement, retry metadata, and completion/error timestamps.
+
+These are design-level entities, not existing tables. Add them only in a new migration; never edit migrations already applied. Store image binaries in a private persistent filesystem directory, not SQLite or the repository. SQLite stores only metadata and private file references. Remove temporary source, preview, and tile files after completion/cancellation and expire abandoned drafts. A missing file after restart must pause the job rather than silently skip a tile or delete previous Stories.
+
+Every query and callback must verify the draft's user_id, account_id, and active access state. A draft ID is an opaque reference, not authorization. Store each tile's random_id before sending so recovery can reconcile updateStoryID and avoid duplicate uploads. Persist the previous Story IDs and new Story IDs separately so replacement can never delete a tile from its own new grid.
+
+A replacement job must not delete previous pinned/archive Stories until all new tile IDs are visible through stories.getPinnedStories. If active Story capacity or weekly/monthly limits delay publication, persist the waiting state. The separate delete-all job must snapshot and de-duplicate active, profile-pinned, and archived Story IDs before deleting them, then verify the lists again. Story Album definitions are not included in the Story-item delete-all operation.
+
 ### auth_challenges
 
 Stores only authentication metadata:

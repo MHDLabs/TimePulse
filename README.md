@@ -26,6 +26,7 @@ The target profile automation features are:
 - **Timezone:** choose an IANA timezone independently for the user's schedule.
 - **Restore:** save the original profile values before automation and offer a safe restore.
 - **Reports:** show each user their own recent automation activity and errors.
+- **Photo Grid (planned):** use a static Mini App to slice an image into ordered 4:5 tiles, review the final grid in the bot chat, publish permanent profile Stories through the user's own Telegram account, and replace or delete previous Stories only after explicit confirmation. See [Photo Grid specification](docs/PHOTO_GRID.md); this feature is not implemented yet.
 
 A central profile engine must compose the desired name and Bio before sending an update. Independent automation jobs must not overwrite one another. Restore must not overwrite a manual profile change made after TimePulse last updated that field.
 
@@ -72,7 +73,8 @@ The following target behavior still requires implementation:
 - Daily Name, Daily Bio, Bio Clock, Themes and per-user Timezone settings;
 - the central profile composition/update engine;
 - safe profile snapshots and Restore;
-- per-user activity reports.
+- per-user activity reports;
+- Photo Grid Mini App, ordered Story publishing, confirmed replacement and delete-all workflows.
 
 Do not treat this documentation update as evidence that these target features are implemented or deployed.
 
@@ -134,6 +136,7 @@ Each account must belong to the approved TimePulse user whose Telegram identity 
 - [Wispbyte free hosting guide](docs/WISPBYTE_FREE_HOSTING.md)
 - [Other-provider deployment checklist](docs/DEPLOYMENT_CHECKLIST.md)
 - [Roadmap](ROADMAP.md)
+- [Telegram Profile Photo Grid](docs/PHOTO_GRID.md)
 - [Persian README](README-fa.md)
 
 ## License

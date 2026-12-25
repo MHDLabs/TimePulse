@@ -43,6 +43,7 @@ The bot is the only permanent management interface. The browser page exists only
 | Scheduler | Run daily jobs and Bio Clock refreshes without one loop per automation. |
 | Restore manager | Keep original values and safely restore only values still owned by TimePulse. |
 | User reports | Store and show each user their own recent operations and errors. |
+| Photo Grid (planned) | Own Mini App drafts, local-first tile previews, durable Story publishing jobs, and explicitly confirmed replacement/deletion for the connected user's own account. |
 | Database | SQLite connection, migrations, transactions and owner-scoped persistence. |
 
 There is no resource-monitoring component. Do not add CPU, RAM, disk, host/container metrics, resource alerts or a monitoring dashboard to this product scope.
@@ -76,6 +77,16 @@ The engine compares the composed result with the current profile and sends an up
 
 The original profile snapshot is captured before the first automated change. Restore compares the current field with the last value applied by TimePulse and restores only if they still match. If the user manually changed the field afterward, Restore leaves it untouched and reports that it was skipped.
 
+## Photo Grid workflow (planned)
+
+Photo Grid is a separate user feature and is not part of the profile-text engine. The static Mini App performs image slicing and preview in the browser. The existing HTTP application will eventually serve the static frontend and authenticated upload endpoints; the server validates Telegram Web App initData, stores a short-lived user/account-owned draft, and returns an opaque draft ID to the Mini App. The Mini App hands that ID back to the bot, which sends the final contact-sheet preview and confirmation controls in the private chat.
+
+After explicit confirmation, a dedicated Photo Grid service uses the verified Telethon client for inputPeerSelf. It checks stories.canSendStory, sends tiles sequentially with stories.sendStory and pinned=true, persists every random_id/Story ID, and resumes around active-slot and weekly/monthly limits. A pinned=true Story joins the profile only after its expiry; the scheduler/job runner must wait and verify the full new set through stories.getPinnedStories before replacing anything.
+
+Replacement snapshots existing active, pinned, and archived Story IDs. Once the new grid is verified, it re-reads those collections and deletes every old ID with stories.deleteStories. A separate delete-all command enumerates active (stories.getPeerStories), pinned (stories.getPinnedStories), and archived (stories.getStoriesArchive) Stories, then deletes and verifies them after its own confirmation. Both operations are destructive and must be confirmed in the bot chat, not merely by opening or using the Mini App.
+
+The job is user- and account-scoped, serialized against other operations on the same Telegram account, persisted for restart recovery, and must never delete the old profile set while new tiles are incomplete. Story audience rules must be explicit and must not be broadened silently. Temporary image files stay outside Git and public static assets and are removed after the draft/job retention period.
+
 ## Modules
 
 | Module | Responsibility |
@@ -85,6 +96,7 @@ The original profile snapshot is captured before the first automated change. Res
 | bot.py | aiogram handlers, private-chat registration, approval controls and user UI. |
 | auth_service.py | In-memory login state, one-time tokens, code/2FA processing and requester-bound identity checks. |
 | web_auth.py | aiohttp authentication routes, HTTPS/Host/Origin checks, browser page and secure cookie. |
+| photo_grid.py | Target module for draft ownership, tile metadata, Story publishing, replacement, delete-all, and recovery. Not implemented. |
 | telegram_client.py | Restore, own and close persistent Telethon clients. |
 | security.py | AES-256-GCM session envelope and token hashing. |
 | database.py | SQLite connection, migrations, atomic access approval and owner-scoped persistence. |
@@ -104,6 +116,8 @@ The original profile snapshot is captured before the first automated change. Res
 - TelegramClientManager owns long-lived Telethon client lifetimes. Account-level locks serialize profile updates and logout operations.
 - Profile features do not call Telethon directly. They submit desired values to Profile Engine.
 - Service implementations do not depend on aiogram or aiohttp.
+- Photo Grid handlers accept only a server-validated draft ID; Mini App-supplied user/account identifiers are never trusted.
+- Photo Grid uses the connected user's Telethon session and inputPeerSelf; the Bot API only handles the Mini App/chat UI and previews.
 - SQL and SQLite details stay inside database.py.
 - Service implementations are registered in Python code. Database rows contain configuration and state, never executable plugin code.
 

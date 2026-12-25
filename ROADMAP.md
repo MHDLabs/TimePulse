@@ -39,6 +39,22 @@ This roadmap separates the existing implementation from the smaller target scope
 - [ ] Skip Telegram profile requests when the desired value already matches the current value.
 - [ ] Serialize profile updates per Telegram account and respect Telegram FloodWait responses.
 
+## Target version: Telegram Profile Photo Grid (planned)
+
+- [ ] Add a static Mini App for image selection, grid dimensions, crop preview, contact-sheet preview, and 1080 × 1350 JPEG tile generation.
+- [ ] Preserve the supplied slicer's initial geometry: 1–3 columns, 1–8 rows, 4:5 tiles, center crop, and post-01 ascending publish order.
+- [ ] Validate Telegram Mini App initData server-side and bind every draft to the initiating approved user and their connected account.
+- [ ] Upload tile files to private temporary storage and pass only an opaque draft ID back to the bot.
+- [ ] Show the final contact-sheet preview and replacement warning in the bot chat; require explicit confirmation before publishing/deleting.
+- [ ] Publish with the user's own Telethon session and MTProto stories.sendStory using pinned=true and explicit privacy rules.
+- [ ] Check stories.canSendStory and handle active slots, weekly/monthly limits, expiry periods, and resumable queues.
+- [ ] Persist per-tile random_id, returned Story ID, expiry and pin-verification state; recover without duplicate publication.
+- [ ] Verify every new tile is profile-pinned before deleting any old Story.
+- [ ] After replacement confirmation, delete all previous active, profile-pinned and archived Story items, including Stories added during the running job.
+- [ ] Add a separate delete-all command with its own confirmation, complete enumeration, de-duplication, and post-delete verification.
+- [ ] Keep temporary images private and remove them after completion/cancellation or draft expiry.
+- [ ] Verify the actual Telegram profile's tile ordering on a real test account before release.
+
 ## Target version: restore and reports
 
 - [ ] Capture the original profile values before the first automated change.
@@ -58,6 +74,10 @@ This roadmap separates the existing implementation from the smaller target scope
 - [ ] Test FloodWait, temporary network errors and scheduler recovery after restart.
 - [ ] Test Restore against both unchanged automated values and subsequent manual profile edits.
 - [ ] Test user-scoped reports.
+- [ ] Test Photo Grid draft ownership, Mini App initData validation, file limits, slicing geometry, and publish order.
+- [ ] Test Story quota handling, resumable publication, duplicate prevention, expiry/pinning verification, and restart recovery.
+- [ ] Test replacement/delete-all confirmations and verify old Stories are never removed before the new grid is complete.
+- [ ] Verify deletion enumeration across active, profile-pinned, and archived Story collections.
 - [ ] Verify Telegram sign-in, service updates and encrypted session recovery on the target host.
 - [ ] Complete a real database backup/restore drill on the target hosting provider.
 
